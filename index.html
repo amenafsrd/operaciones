@@ -12115,10 +12115,10 @@ async function devAccion(tipo, i) {
     $('dvMot').value = o.motivo || '';
   } else if (tipo === 'cambio') {
     /* Opciones: solo los equipos que traen los Excel cargados (los mismos del filtro «Todos los equipos»), en desplegable y sin escribir */
-    const eq = Array.from(new Set(devDatos.lineas.map(x => x.equipo))).filter(x => x && x !== o.equipo).sort((x, y) => x.localeCompare(y, 'es'));
+    const eq = Array.from(new Set(devDatos.lineas.map(x => x.equipo).concat(DEV_EQ_FIJOS))).filter(x => x && x !== o.equipo).sort((x, y) => x.localeCompare(y, 'es'));
     devModal('<h3>🔄 Cambiar tipo de equipo</h3>' + devCab(o) +
       '<div style="font-size:12px;color:#777;margin-bottom:8px">Si el equipo a devolver correspondía a otro, mueve la cantidad pendiente a ese equipo.</div>' +
-      '<div class="grid2"><div class="field"><label>Debe devolver realmente</label><select id="dvEq"><option value="">— Elige el equipo —</option>' + eq.map(x => '<option value="' + esc(x) + '">' + esc(x) + '</option>').join('') + '</select></div>' +
+      '<div class="grid2"><div class="field"><label>Debe devolver realmente</label><select id="dvEq" onchange="$(\'dvEqOtroW\').style.display = this.value === \'__otro\' ? \'\' : \'none\'"><option value="">— Elige el equipo —</option>' + eq.map(x => '<option value="' + esc(x) + '">' + esc(x) + '</option>').join('') + '<option value="__otro">➕ Otro equipo (escribir el nombre)…</option></select><div id="dvEqOtroW" style="display:none;margin-top:6px"><input id="dvEqOtro" maxlength="40" placeholder="Nombre exacto del equipo"></div></div>' +
       '<div class="field"><label>Cantidad a mover</label><input id="dvCant" type="number" min="1" max="' + o.pendiente + '" value="' + o.pendiente + '"></div></div>' +
       '<div class="field"><label>Motivo</label><textarea id="dvMot" rows="2"></textarea></div>' + devPie('devGuardarCambio()', 'Cambiar'));
   } else if (tipo === 'rev') {
@@ -12151,9 +12151,13 @@ function devQuitarJust() {
   if (!confirm('¿Quitar la justificación de esta línea? Volverá a quedar pendiente.')) return;
   devLlamar('justificarDevolucionWeb', [window._devO.linea, '', '', true], 'Justificación quitada.');
 }
+/* Equipos que siempre se ofrecen al cambiar el tipo, aunque aún no vengan en ningún Excel cargado */
+const DEV_EQ_FIJOS = ['T_PLAY_PRO'];
 function devGuardarCambio() {
-  if (!$('dvEq').value.trim()) { toast('Indica el equipo correcto.'); return; }
-  devLlamar('cambiarEquipoDevolucionWeb', [window._devO.linea, $('dvEq').value.trim(), +$('dvCant').value, $('dvMot').value], 'Equipo cambiado.');
+  let eq = $('dvEq').value.trim();
+  if (eq === '__otro') eq = ($('dvEqOtro').value || '').trim().replace(/\s+/g, '_').toUpperCase();
+  if (!eq) { toast('Indica el equipo correcto.'); return; }
+  devLlamar('cambiarEquipoDevolucionWeb', [window._devO.linea, eq, +$('dvCant').value, $('dvMot').value], 'Equipo cambiado.');
 }
 
 /* ----- Entrega masiva por móvil ----- */
@@ -18613,6 +18617,6 @@ async function cpCompartir() {
   </div>
 </div>
 
-<div id="verSello" style="position:fixed;right:8px;bottom:4px;font:11px Arial;color:#8896a8;z-index:5;pointer-events:none">Versión estándar 230 · 25-nov 08:53</div>
+<div id="verSello" style="position:fixed;right:8px;bottom:4px;font:11px Arial;color:#8896a8;z-index:5;pointer-events:none">Versión estándar 231 · 10-dic 10:04</div>
 </body>
 </html>
