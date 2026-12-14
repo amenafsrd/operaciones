@@ -1124,6 +1124,7 @@
                 </div>
                 <label style="display:flex;align-items:center;gap:5px;font-size:13px;cursor:pointer" title="Si hay equipos o material dañado, el reporte muestra el total y entre paréntesis cuántos están dañados"><input type="checkbox" id="panDetDan" checked> Detallar dañados</label>
                 <button class="btn primary" onclick="bodExportarPdf()">📄 Exportar PDF</button>
+                <button class="btn primary" onclick="bodExportarExcel()">📊 Exportar Excel</button>
                 <button class="btn secondary" onclick="cargarBodega()">↻</button>
               </div></div>
             <div id="bodPanorama" class="tableWrap"></div>
@@ -13564,6 +13565,26 @@ function bodHtmlReporte() {
     '<table><thead>' + head + '</thead><tbody>' + rows + '</tbody></table></body></html>';
 }
 
+/* Excel: lo mismo que se ve en pantalla (respeta categoría y materiales elegidos), con números reales para poder sumar */
+async function bodExportarExcel() {
+  if (!bodDatos) return;
+  try {
+    await cargarLib('xlsx', SEG_URL_XLSX);
+    const mats = panMatsVisibles();
+    const t = panTotales(mats);
+    const movs = t.movs;
+    const r3 = v => Math.round((+v || 0) * 1000) / 1000;
+    const enc = ['Código', 'Material', 'Und.', 'Bodega (total)', 'Bodega dañados'].concat(movs.map(m => 'M' + m.movil), t.hayOtros ? ['Otras / inactivas'] : [], ['Total móviles', 'TOTAL GENERAL']);
+    const filas = [enc].concat(t.filas.map(f => [codP(f.m.codigo), f.m.material, f.m.unidad, r3(f.bod + f.dan), r3(f.dan)]
+      .concat(movs.map(x => r3(t.mov(x.idMovil, f.m.clave))), t.hayOtros ? [r3(f.otros)] : [], [r3(f.mov), r3(f.tot)])));
+    const ws = XLSX.utils.aoa_to_sheet(filas);
+    ws['!cols'] = enc.map((h, i) => ({ wch: i === 1 ? 46 : i === 0 ? 12 : i === 2 ? 6 : 14 }));
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Inventario general');
+    const cat = ($('panCat').value || '').replace(/[^\w\-]+/g, '_');
+    await xlsxMarca(wb, 'Inventario_general_' + hoyISO() + (cat ? '_' + cat : '') + '.xlsx', 'Inventario general de materiales' + ($('panCat').value ? ' · ' + $('panCat').value : ''));
+  } catch (e) { mostrarError(e, 'No se pudo generar el Excel.'); }
+}
+
 function bodExportarPdf() {
   if (!bodDatos) return;
   const f = document.createElement('iframe');
@@ -18617,6 +18638,6 @@ async function cpCompartir() {
   </div>
 </div>
 
-<div id="verSello" style="position:fixed;right:8px;bottom:4px;font:11px Arial;color:#8896a8;z-index:5;pointer-events:none">Versión estándar 231 · 10-dic 10:04</div>
+<div id="verSello" style="position:fixed;right:8px;bottom:4px;font:11px Arial;color:#8896a8;z-index:5;pointer-events:none">Versión estándar 232 · 13-dic 18:52</div>
 </body>
 </html>
