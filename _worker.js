@@ -6025,7 +6025,7 @@ const INV = {
   HOJAS: {
     MAT: 'INV_MATERIALES', MOV: 'INV_MOVIMIENTOS', CON: 'INV_CONSUMO',
     OBJ: 'INV_OBJETIVO', CARGAS: 'INV_CARGAS', ALE: 'INV_ALERTAS_OK',
-    DAN: 'INV_DANADOS', DEVL: 'INV_DEV_LINEAS', DEVH: 'INV_DEV_HISTORIAL', DEVE: 'INV_DEV_ENTREGAS', CORTES: 'INV_CORTES', CONTEO: 'INV_CONTEO', FIR: 'INV_FIRMAS', LNK: 'INV_ENLACES', ALI: 'INV_ALISTOS', HIS: 'INV_HISTORIAL', REV: 'INV_REVISION_DESPACHO', OTX: 'INV_CONSUMO_OT', COR: 'INV_CONSUMO_CORRECCIONES', REVI: 'INV_REVISIONES_INV', CAND: 'REC_CANDIDATOS', CITA: 'REC_CITAS', RDOC: 'REC_DOCUMENTOS', RHIS: 'REC_HISTORIAL'
+    DAN: 'INV_DANADOS', DEVL: 'INV_DEV_LINEAS', DEVH: 'INV_DEV_HISTORIAL', DEVE: 'INV_DEV_ENTREGAS', CORTES: 'INV_CORTES', CONTEO: 'INV_CONTEO', FIR: 'INV_FIRMAS', LNK: 'INV_ENLACES', LIB: 'INV_LIBERACIONES', ALI: 'INV_ALISTOS', HIS: 'INV_HISTORIAL', REV: 'INV_REVISION_DESPACHO', OTX: 'INV_CONSUMO_OT', COR: 'INV_CONSUMO_CORRECCIONES', REVI: 'INV_REVISIONES_INV', CAND: 'REC_CANDIDATOS', CITA: 'REC_CITAS', RDOC: 'REC_DOCUMENTOS', RHIS: 'REC_HISTORIAL'
   },
 
   HEADERS: {
@@ -6054,7 +6054,8 @@ const INV = {
     CONTEO: ['Corte', 'Ubicacion', 'Clave', 'Teorico', 'Fisico', 'Justificada', 'Motivo', 'Justif_Por', 'Justif_Fecha'],
     FIR: ['Grupo', 'Consecutivo', 'Nombre', 'Fecha_Hora', 'Usuario', 'Firma'],
     LNK: ['Enlace', 'Grupo', 'Consecutivo', 'Creado', 'Creado_Por', 'Vence'],
-    ALI: ['Alisto', 'Estado', 'Fecha', 'ID_Movil', 'Movil', 'Clave', 'Material', 'Cantidad', 'Linea', 'Obs', 'Usuario', 'Creado', 'Alistado', 'Aplicado', 'Grupo_Mov', 'Consecutivo_Mov', 'Tipo', 'Boletas']
+    ALI: ['Alisto', 'Estado', 'Fecha', 'ID_Movil', 'Movil', 'Clave', 'Material', 'Cantidad', 'Linea', 'Obs', 'Usuario', 'Creado', 'Alistado', 'Aplicado', 'Grupo_Mov', 'Consecutivo_Mov', 'Tipo', 'Boletas'],
+    LIB: ['Id', 'Numero', 'Creado', 'Creado_Por', 'Nombre', 'Cedula', 'Fecha_Fin', 'Enlace', 'Estado', 'Firmada_El', 'Archivo_Cedula', 'Mime_Cedula', 'Archivo_Firma', 'Anulada_Por', 'Anulada_Motivo']
   },
 
   TEXTO: {
@@ -6081,7 +6082,8 @@ const INV = {
     CONTEO: ['Corte', 'Ubicacion', 'Clave'],
     FIR: ['Grupo', 'Consecutivo', 'Nombre', 'Fecha_Hora'],
     LNK: ['Enlace', 'Grupo', 'Consecutivo', 'Creado', 'Vence'],
-    ALI: ['Alisto', 'Fecha', 'ID_Movil', 'Movil', 'Clave', 'Grupo_Mov', 'Consecutivo_Mov', 'Tipo', 'Boletas']
+    ALI: ['Alisto', 'Fecha', 'ID_Movil', 'Movil', 'Clave', 'Grupo_Mov', 'Consecutivo_Mov', 'Tipo', 'Boletas'],
+    LIB: ['Id', 'Creado', 'Cedula', 'Fecha_Fin', 'Enlace', 'Firmada_El']
   },
 
   /* Cable sobrante de destajo: material de corte que la móvil devuelve. Cuenta en el inventario pero no está disponible; se devuelve al proveedor */
@@ -7266,6 +7268,173 @@ function enviarPostulacionWeb(codigo, d) {
     }
     try { invLog_({ usuario: 'formulario' }, 'Postulación recibida', nombre, ''); } catch (e) { }
     return { ok: true };
+  });
+}
+
+/* =========================================================
+   CONSTANCIAS DE FINALIZACIÓN Y TRASLADO (carta para Telecable, autogestionada)
+   El administrador crea el registro (nombre, cédula y fecha de finalización) y obtiene un enlace propio para ese técnico.
+   El técnico abre su enlace, sube la foto de su cédula, firma la «Aceptación del colaborador» y descarga la carta en PDF.
+   ========================================================= */
+function libEnlaceNuevo_(filas) {
+  const abc = 'abcdefghijkmnpqrstuvwxyz23456789';
+  let c;
+  do { c = ''; for (let i = 0; i < 14; i++) c += abc.charAt(Math.floor(Math.random() * abc.length)); } while (filas.some(r => r.Enlace === c));
+  return c;
+}
+function libCarpeta_() {
+  const it = DriveApp.getFoldersByName('SRD Constancias de traslado');
+  return it.hasNext() ? it.next() : DriveApp.createFolder('SRD Constancias de traslado');
+}
+function libImagen_(dataUrl, maxBytes, etiqueta) {
+  const s = String(dataUrl || ''), i = s.indexOf(';base64,');
+  const mime = s.slice(5, i);
+  if (s.indexOf('data:image/') !== 0 || i < 0 || ['image/jpeg', 'image/png', 'image/webp'].indexOf(mime) < 0) throw new Error(etiqueta + ': el archivo debe ser una imagen (JPG o PNG).');
+  const b64 = s.slice(i + 8);
+  if (!/^[A-Za-z0-9+\/]+=*$/.test(b64.slice(0, 200))) throw new Error(etiqueta + ': la imagen no es válida.');
+  if (b64.length * 3 / 4 > maxBytes) throw new Error(etiqueta + ': la imagen es muy pesada. Toma la foto de nuevo con menos resolución.');
+  return { mime: mime, base64: b64 };
+}
+function libFecha_(v, obligatoria) {
+  const t = txt_(v);
+  if (!t) { if (obligatoria) throw new Error('Indica la fecha en que finalizó la relación laboral.'); return ''; }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(t) || isNaN(new Date(t + 'T12:00:00'))) throw new Error('La fecha no es válida.');
+  return t;
+}
+function libDatos_(nombre, cedula, fechaFin) {
+  const n = recTxt_(nombre, 100);
+  if (n.split(/\s+/).filter(Boolean).length < 2) throw new Error('Escribe el nombre completo del técnico (nombre y apellidos).');
+  const c = txt_(cedula).replace(/[^\d]/g, '');
+  if (c.length < 9 || c.length > 12) throw new Error('Revisa el número de cédula (de 9 a 12 dígitos, sin guiones).');
+  return { Nombre: n, Cedula: c, Fecha_Fin: libFecha_(fechaFin, true) };
+}
+function libOut_(r) { return { id: r.Id, numero: Number(r.Numero) || 0, creado: r.Creado, creadoPor: r.Creado_Por, nombre: r.Nombre, cedula: r.Cedula, fechaFin: r.Fecha_Fin, enlace: r.Estado === 'Pendiente' ? r.Enlace : '', estado: r.Estado || 'Pendiente', firmadaEl: r.Firmada_El, anuladaPor: r.Anulada_Por, anuladaMotivo: r.Anulada_Motivo }; }
+function libImg_(arch, mime) { try { const b = DriveApp.getFileById(arch).getBlob(); return 'data:' + (mime || b.getContentType()) + ';base64,' + Utilities.base64Encode(b.getBytes()); } catch (e) { return ''; } }
+function libRep_() { return { repNombre: pmParam_('lib_rep_nombre', ''), repCargo: pmParam_('lib_rep_cargo', '') }; }
+/* Todo lo necesario para dibujar y descargar la carta (lo usan el administrador y el técnico con su enlace) */
+function libCompleta_(r) {
+  return Object.assign(libOut_(r), { empresa: pmEmpresa_() }, libRep_(), r.Estado === 'Firmada' ? { cedulaImg: libImg_(r.Archivo_Cedula, r.Mime_Cedula), firmaImg: libImg_(r.Archivo_Firma, 'image/png') } : {});
+}
+
+/* Administrador: crea el registro de un técnico y su enlace */
+function crearLiberacionWeb(token, nombre, cedula, fechaFin) {
+  const ses = requerirSesion_(token, 'admin');
+  const d = libDatos_(nombre, cedula, fechaFin);
+  return conBloqueo_(() => {
+    const sh = invHoja_('LIB');
+    const todas = leerObjetos_(sh).map(r => recFila_('LIB', r));
+    let num = 0; todas.forEach(r => { const n = Number(r.Numero) || 0; if (n > num) num = n; }); num++;
+    const id = 'LB-' + Utilities.formatDate(new Date(), SEG.TZ, 'yyMMddHHmmss') + ('00' + Math.floor(Math.random() * 1000)).slice(-3);
+    const fila = Object.assign({ Id: id, Numero: num, Creado: segAhora_(), Creado_Por: ses.nombre || ses.usuario, Enlace: libEnlaceNuevo_(todas), Estado: 'Pendiente', Firmada_El: '', Archivo_Cedula: '', Mime_Cedula: '', Archivo_Firma: '', Anulada_Por: '', Anulada_Motivo: '' }, d);
+    invAgregar_(sh, 'LIB', [fila]);
+    try { invLog_(ses, 'Constancia de traslado creada', d.Nombre, id); } catch (e) { }
+    return libOut_(fila);
+  });
+}
+/* Administrador: corrige los datos mientras el técnico no haya firmado (después de firmar ya no se pueden cambiar) */
+function actualizarLiberacionWeb(token, id, nombre, cedula, fechaFin) {
+  const ses = requerirSesion_(token, 'admin');
+  id = txt_(id);
+  const d = libDatos_(nombre, cedula, fechaFin);
+  return conBloqueo_(() => {
+    const sh = invHoja_('LIB');
+    const filas = leerObjetos_(sh).map(r => recFila_('LIB', r));
+    const x = filas.find(r => r.Id === id);
+    if (!x) throw new Error('No se encontró el registro.');
+    if (x.Estado !== 'Pendiente') throw new Error('Solo se pueden corregir los datos antes de que el técnico firme. Si hay un error, anula este registro y crea uno nuevo.');
+    Object.assign(x, d);
+    invReescribir_(sh, 'LIB', filas);
+    try { invLog_(ses, 'Constancia de traslado corregida', d.Nombre, id); } catch (e) { }
+    return libOut_(x);
+  });
+}
+/* Administrador: cambia el enlace de un registro pendiente (el anterior deja de funcionar) */
+function regenerarEnlaceLiberacionWeb(token, id) {
+  const ses = requerirSesion_(token, 'admin');
+  id = txt_(id);
+  return conBloqueo_(() => {
+    const sh = invHoja_('LIB');
+    const filas = leerObjetos_(sh).map(r => recFila_('LIB', r));
+    const x = filas.find(r => r.Id === id);
+    if (!x) throw new Error('No se encontró el registro.');
+    if (x.Estado !== 'Pendiente') throw new Error('Solo se puede cambiar el enlace mientras el técnico no haya firmado.');
+    x.Enlace = libEnlaceNuevo_(filas);
+    invReescribir_(sh, 'LIB', filas);
+    try { invLog_(ses, 'Constancia de traslado: enlace nuevo', x.Nombre, id); } catch (e) { }
+    return libOut_(x);
+  });
+}
+/* Administrador: nombre y cargo de quien firma por la empresa (sale en el bloque «Atentamente») */
+function guardarRepLiberacionWeb(token, nombre, cargo) {
+  const ses = requerirSesion_(token, 'admin');
+  return conBloqueo_(() => {
+    pmSetParam_('lib_rep_nombre', recTxt_(nombre, 100)); pmSetParam_('lib_rep_cargo', recTxt_(cargo, 80));
+    try { invLog_(ses, 'Constancia de traslado: quién firma por la empresa', '', ''); } catch (e) { }
+    return libRep_();
+  });
+}
+function listarLiberacionesWeb(token) {
+  requerirSesion_(token, 'admin');
+  const cartas = leerObjetos_(invHoja_('LIB')).map(r => libOut_(recFila_('LIB', r))).sort((a, b) => b.numero - a.numero);
+  return { rep: libRep_(), cartas: cartas };
+}
+function obtenerLiberacionWeb(token, id) {
+  requerirSesion_(token, 'admin');
+  id = txt_(id);
+  const r = leerObjetos_(invHoja_('LIB')).map(x => recFila_('LIB', x)).find(x => x.Id === id);
+  if (!r) throw new Error('No se encontró el registro.');
+  return libCompleta_(r);
+}
+function anularLiberacionWeb(token, id, motivo) {
+  const ses = requerirSesion_(token, 'admin');
+  id = txt_(id); motivo = recTxt_(motivo, 200);
+  if (motivo.length < 5) throw new Error('Escribe el motivo de la anulación.');
+  return conBloqueo_(() => {
+    const sh = invHoja_('LIB');
+    const filas = leerObjetos_(sh).map(r => recFila_('LIB', r));
+    const x = filas.find(r => r.Id === id);
+    if (!x) throw new Error('No se encontró el registro.');
+    if (x.Estado === 'Anulada') throw new Error('Ya estaba anulado.');
+    x.Estado = 'Anulada'; x.Anulada_Por = ses.nombre || ses.usuario; x.Anulada_Motivo = motivo;
+    invReescribir_(sh, 'LIB', filas);
+    try { invLog_(ses, 'Constancia de traslado anulada', x.Nombre, id); } catch (e) { }
+    return { ok: true };
+  });
+}
+/* Público: el técnico abre su enlace. Si ya firmó, recibe todo para descargar su carta. */
+function obtenerLiberacionPublicaWeb(enlace) {
+  enlace = txt_(enlace);
+  const r = enlace.length >= 10 ? leerObjetos_(invHoja_('LIB')).map(x => recFila_('LIB', x)).find(x => x.Enlace === enlace) : null;
+  if (!r) throw new Error('Este enlace no es válido. Pide uno nuevo a Soluciones Red Dorada.');
+  if (r.Estado === 'Anulada') throw new Error('Este enlace fue anulado. Pide uno nuevo a Soluciones Red Dorada.');
+  const o = libCompleta_(r);
+  delete o.enlace; delete o.creadoPor; delete o.anuladaPor; delete o.anuladaMotivo;
+  return o;
+}
+/* Público: el técnico sube la foto de su cédula y firma la aceptación */
+function firmarLiberacionPublicaWeb(enlace, d) {
+  enlace = txt_(enlace); d = d || {};
+  if (txt_(d.web)) return { ok: true };   /* campo trampa para robots */
+  if (d.acepto !== true) throw new Error('Debes confirmar que estás de acuerdo con el texto de aceptación.');
+  const foto = libImagen_(d.cedulaFoto, 7 * 1024 * 1024, 'Foto de la cédula');
+  const firma = libImagen_(d.firma, 2 * 1024 * 1024, 'Firma');
+  return conBloqueo_(() => {
+    const sh = invHoja_('LIB');
+    const filas = leerObjetos_(sh).map(r => recFila_('LIB', r));
+    const x = enlace.length >= 10 ? filas.find(r => r.Enlace === enlace) : null;
+    if (!x) throw new Error('Este enlace no es válido. Pide uno nuevo a Soluciones Red Dorada.');
+    if (x.Estado === 'Anulada') throw new Error('Este enlace fue anulado. Pide uno nuevo a Soluciones Red Dorada.');
+    if (x.Estado === 'Firmada') throw new Error('Esta constancia ya fue firmada.');
+    const carp = libCarpeta_();
+    x.Archivo_Cedula = carp.createFile(Utilities.newBlob(Utilities.base64Decode(foto.base64), foto.mime, 'Cedula_' + x.Cedula + '_' + x.Id + (foto.mime === 'image/png' ? '.png' : '.jpg'))).getId();
+    x.Mime_Cedula = foto.mime;
+    x.Archivo_Firma = carp.createFile(Utilities.newBlob(Utilities.base64Decode(firma.base64), firma.mime, 'Firma_' + x.Cedula + '_' + x.Id + '.png')).getId();
+    x.Firmada_El = segAhora_(); x.Estado = 'Firmada';
+    invReescribir_(sh, 'LIB', filas);
+    try { invLog_({ usuario: 'constancia' }, 'Constancia de traslado firmada', x.Nombre, x.Id); } catch (e) { }
+    const o = libCompleta_(x);
+    delete o.enlace; delete o.creadoPor; delete o.anuladaPor; delete o.anuladaMotivo;
+    return o;
   });
 }
 
@@ -14012,7 +14181,7 @@ function prepararSistemaWeb(token) {
 
   }
 
-return {loginWeb: loginWeb, miPerfilWeb: miPerfilWeb, guardarFotoPerfilWeb: guardarFotoPerfilWeb, validarSesionWeb: validarSesionWeb, logoutWeb: logoutWeb, cambiarClaveWeb: cambiarClaveWeb, listarUsuariosWeb: listarUsuariosWeb, crearUsuarioWeb: crearUsuarioWeb, colaboradoresSinUsuarioWeb: colaboradoresSinUsuarioWeb, crearUsuarioColaboradorWeb: crearUsuarioColaboradorWeb, eliminarUsuarioWeb: eliminarUsuarioWeb, actualizarUsuarioWeb: actualizarUsuarioWeb, obtenerDatosWeb: obtenerDatosWeb, obtenerSemanasWeb: obtenerSemanasWeb, cerrarCronogramaWeb: cerrarCronogramaWeb, obtenerCalendarioWeb: obtenerCalendarioWeb, obtenerRotacionBackupWeb: obtenerRotacionBackupWeb, guardarCalendarioWeb: guardarCalendarioWeb, obtenerHistorialWeb: obtenerHistorialWeb, agregarMovilWeb: agregarMovilWeb, actualizarMovilWeb: actualizarMovilWeb, obtenerHistorialMovilWeb: obtenerHistorialMovilWeb, darDeBajaMovilWeb: darDeBajaMovilWeb, reactivarMovilWeb: reactivarMovilWeb, exportarCalendarioClienteExcelWeb: exportarCalendarioClienteExcelWeb, obtenerResumenWeb: obtenerResumenWeb, obtenerFichasWeb: obtenerFichasWeb, guardarFichasWeb: guardarFichasWeb, obtenerPersonalWeb: obtenerPersonalWeb, buscarPersonaWeb: buscarPersonaWeb, obtenerVehiculosWeb: obtenerVehiculosWeb, deshacerSinTecnicosWeb: deshacerSinTecnicosWeb, guardarSalidaPersonalWeb: guardarSalidaPersonalWeb, obtenerCambiosFichasWeb: obtenerCambiosFichasWeb, exportarFichasExcelWeb: exportarFichasExcelWeb, obtenerSeguimientoWeb: obtenerSeguimientoWeb, guardarJustificacionTiempoWeb: guardarJustificacionTiempoWeb, guardarSeguimientoWeb: guardarSeguimientoWeb, guardarAlmuerzoWeb: guardarAlmuerzoWeb, guardarSalidaWeb: guardarSalidaWeb, corregirCorteWeb: corregirCorteWeb, eliminarCorteWeb: eliminarCorteWeb, obtenerAusenciasWeb: obtenerAusenciasWeb, guardarAusenciaWeb: guardarAusenciaWeb, marcarPenalizacionWeb: marcarPenalizacionWeb, eliminarAusenciaWeb: eliminarAusenciaWeb, importarFinalizadasWeb: importarFinalizadasWeb, guardarSuspendidaWeb: guardarSuspendidaWeb, marcarSuspendidasWeb: marcarSuspendidasWeb, guardarEstadoOtWeb: guardarEstadoOtWeb, eliminarSuspendidaWeb: eliminarSuspendidaWeb, historialBodegaWeb: historialBodegaWeb, obtenerDanadosInvWeb: obtenerDanadosInvWeb, registrarDanadoInvWeb: registrarDanadoInvWeb, editarDanadoInvWeb: editarDanadoInvWeb, eliminarDanadoInvWeb: eliminarDanadoInvWeb, obtenerBodegaWeb: obtenerBodegaWeb, guardarCategoriasInvWeb: guardarCategoriasInvWeb, guardarAlistosWeb: guardarAlistosWeb, obtenerAlistosWeb: obtenerAlistosWeb, cambiarEstadoAlistoWeb: cambiarEstadoAlistoWeb, aplicarAlistoWeb: aplicarAlistoWeb, despachoEntregaWeb: despachoEntregaWeb, avisarDanadosDespachoWeb: avisarDanadosDespachoWeb, obtenerRecepcionesDanadosWeb: obtenerRecepcionesDanadosWeb, revisarDanadosDespachoWeb: revisarDanadosDespachoWeb, obtenerMovimientosInvWeb: obtenerMovimientosInvWeb, guardarMovimientoInvWeb: guardarMovimientoInvWeb, firmarMovimientoInvWeb: firmarMovimientoInvWeb, crearEnlaceFirmaInvWeb: crearEnlaceFirmaInvWeb, obtenerFirmaPublicaWeb: obtenerFirmaPublicaWeb, guardarFirmaPublicaWeb: guardarFirmaPublicaWeb, obtenerFirmaInvWeb: obtenerFirmaInvWeb, aplicarAdminMovimientoInvWeb: aplicarAdminMovimientoInvWeb, eliminarMovimientoInvWeb: eliminarMovimientoInvWeb, guardarObjetivosWeb: guardarObjetivosWeb, aplicarCostosAdendumWeb: aplicarCostosAdendumWeb, guardarMaterialInvWeb: guardarMaterialInvWeb, importarConsumoWeb: importarConsumoWeb, obtenerConsumoDetalleWeb: obtenerConsumoDetalleWeb, corregirConsumoOtWeb: corregirConsumoOtWeb, obtenerCorreccionesConsumoWeb: obtenerCorreccionesConsumoWeb, compararConsumoWeb: compararConsumoWeb, marcarOtConsumoWeb: marcarOtConsumoWeb, obtenerCargaConsumoWeb: obtenerCargaConsumoWeb, eliminarCargaConsumoWeb: eliminarCargaConsumoWeb, importarDevolucionesWeb: importarDevolucionesWeb, obtenerDevolucionesWeb: obtenerDevolucionesWeb, obtenerHistorialDevolucionWeb: obtenerHistorialDevolucionWeb, registrarDevolucionLineaWeb: registrarDevolucionLineaWeb, recibirLineasDevolucionWeb: recibirLineasDevolucionWeb, registrarBoletaDevolucionWeb: registrarBoletaDevolucionWeb, obtenerBoletasDevolucionWeb: obtenerBoletasDevolucionWeb, anularBoletaDevolucionWeb: anularBoletaDevolucionWeb, registrarEntregaMovilWeb: registrarEntregaMovilWeb, justificarDevolucionWeb: justificarDevolucionWeb, editarJustificacionDevolucionWeb: editarJustificacionDevolucionWeb, cambiarEquipoDevolucionWeb: cambiarEquipoDevolucionWeb, revertirDevolucionWeb: revertirDevolucionWeb, eliminarPeriodoDevolucionesWeb: eliminarPeriodoDevolucionesWeb, aceptarAlertasBodegaWeb: aceptarAlertasBodegaWeb, obtenerNotificacionesWeb: obtenerNotificacionesWeb, obtenerConsumoInvWeb: obtenerConsumoInvWeb, obtenerCortesInvWeb: obtenerCortesInvWeb, crearCorteInvWeb: crearCorteInvWeb, obtenerConteoInvWeb: obtenerConteoInvWeb, guardarConteoInvWeb: guardarConteoInvWeb, justificarDiferenciaInvWeb: justificarDiferenciaInvWeb, cerrarCorteInvWeb: cerrarCorteInvWeb, resumenCierreCorteInvWeb: resumenCierreCorteInvWeb, eliminarCorteInvWeb: eliminarCorteInvWeb, reabrirCorteInvWeb: reabrirCorteInvWeb, cambiarFechaCorteInvWeb: cambiarFechaCorteInvWeb, guardarMapeoInvWeb: guardarMapeoInvWeb, compararClienteWeb: compararClienteWeb, cargarCatalogoOficialWeb: cargarCatalogoOficialWeb, aplicarObjetivoBaseWeb: aplicarObjetivoBaseWeb, unirMaterialInvWeb: unirMaterialInvWeb, eliminarMaterialesInvWeb: eliminarMaterialesInvWeb, kardexMaterialWeb: kardexMaterialWeb, guardarClienteCotWeb: guardarClienteCotWeb, eliminarClienteCotWeb: eliminarClienteCotWeb, guardarMaterialCotWeb: guardarMaterialCotWeb, eliminarMaterialCotWeb: eliminarMaterialCotWeb, importarMaterialesCotWeb: importarMaterialesCotWeb, obtenerCotizacionesWeb: obtenerCotizacionesWeb, obtenerCotizacionWeb: obtenerCotizacionWeb, guardarCotizacionWeb: guardarCotizacionWeb, cambiarEstadoCotWeb: cambiarEstadoCotWeb, subirFotoCotWeb: subirFotoCotWeb, eliminarFotoCotWeb: eliminarFotoCotWeb, obtenerArchivoCotWeb: obtenerArchivoCotWeb, guardarInformeCotWeb: guardarInformeCotWeb, guardarGastoCotWeb: guardarGastoCotWeb, marcarPagoGastoCotWeb: marcarPagoGastoCotWeb, anularGastoCotWeb: anularGastoCotWeb, eliminarGastoCotWeb: eliminarGastoCotWeb, guardarOCCotWeb: guardarOCCotWeb, facturarCotWeb: facturarCotWeb, registrarPagoFacturaCotWeb: registrarPagoFacturaCotWeb, revertirPagoFacturaCotWeb: revertirPagoFacturaCotWeb, revertirFacturaCotWeb: revertirFacturaCotWeb, archivarCotWeb: archivarCotWeb, desarchivarCotWeb: desarchivarCotWeb, enviarCotWeb: enviarCotWeb, eliminarCotizacionWeb: eliminarCotizacionWeb, configurarConsecutivoCotWeb: configurarConsecutivoCotWeb, miAccesoRhWeb: miAccesoRhWeb, obtenerRhWeb: obtenerRhWeb, guardarColaboradorWeb: guardarColaboradorWeb, importarHistorialPagosRhWeb: importarHistorialPagosRhWeb, eliminarPagosImportadosRhWeb: eliminarPagosImportadosRhWeb, crearSolicitudRhWeb: crearSolicitudRhWeb, cancelarSolicitudRhWeb: cancelarSolicitudRhWeb, resolverSolicitudRhWeb: resolverSolicitudRhWeb, obtenerPagosRhWeb: obtenerPagosRhWeb, planillaSemanaRhWeb: planillaSemanaRhWeb, guardarRubrosPlanillaRhWeb: guardarRubrosPlanillaRhWeb, agregarColaboradorEnvioPmWeb: agregarColaboradorEnvioPmWeb, agregarPersonalInternoPlWeb: agregarPersonalInternoPlWeb, guardarCuentaAhorroPmWeb: guardarCuentaAhorroPmWeb, desgloseFacturaPmWeb: desgloseFacturaPmWeb, guardarDesgloseFacturaPmWeb: guardarDesgloseFacturaPmWeb, planillaColaboradoresPmWeb: planillaColaboradoresPmWeb, registrarPlanillaRhWeb: registrarPlanillaRhWeb, registrarPagoRhWeb: registrarPagoRhWeb, eliminarPagoRhWeb: eliminarPagoRhWeb, obtenerAsistenciaRhWeb: obtenerAsistenciaRhWeb, marcarAsistenciaRhWeb: marcarAsistenciaRhWeb, guardarMiFichaRhWeb: guardarMiFichaRhWeb, guardarTasasRhWeb: guardarTasasRhWeb, obtenerTasasRhWeb: obtenerTasasRhWeb, obtenerReportePagosRhWeb: obtenerReportePagosRhWeb, registrarPagosLoteRhWeb: registrarPagosLoteRhWeb, obtenerEmpresaWeb: obtenerEmpresaWeb, guardarEmpresaPmWeb: guardarEmpresaPmWeb, anularEnvioPmWeb: anularEnvioPmWeb, obtenerPmWeb: obtenerPmWeb, guardarBorradorPagoPmWeb: guardarBorradorPagoPmWeb, obtenerSemanaPmWeb: obtenerSemanaPmWeb, importarSemanaPmWeb: importarSemanaPmWeb, eliminarSemanaPmWeb: eliminarSemanaPmWeb, estadoSemanaPmWeb: estadoSemanaPmWeb, editarOrdenPmWeb: editarOrdenPmWeb, aplicarListaPmWeb: aplicarListaPmWeb, guardarAjustePmWeb: guardarAjustePmWeb, eliminarAjustePmWeb: eliminarAjustePmWeb, guardarPagoPmWeb: guardarPagoPmWeb, guardarExtraPmWeb: guardarExtraPmWeb, aplicarMovilInternaPmWeb: aplicarMovilInternaPmWeb, deshacerMovilInternaPmWeb: deshacerMovilInternaPmWeb, guardarMovilInternaSemanaPmWeb: guardarMovilInternaSemanaPmWeb, quitarMovilInternaSemanaPmWeb: quitarMovilInternaSemanaPmWeb, aplicarMovilInternaSemanaPmWeb: aplicarMovilInternaSemanaPmWeb, deshacerMovilInternaSemanaPmWeb: deshacerMovilInternaSemanaPmWeb, eliminarExtraPmWeb: eliminarExtraPmWeb, copiarExtrasPmWeb: copiarExtrasPmWeb, guardarContratistaPmWeb: guardarContratistaPmWeb, estadoContratistaPmWeb: estadoContratistaPmWeb, importarContratistasPmWeb: importarContratistasPmWeb, completarNumerosOrdenPmWeb: completarNumerosOrdenPmWeb, historialContratistaPmWeb: historialContratistaPmWeb, limpiarDuplicadosPmWeb: limpiarDuplicadosPmWeb, pagosPmWeb: pagosPmWeb, listarPenalizacionesPmWeb: listarPenalizacionesPmWeb, reasignarPenalizacionPmWeb: reasignarPenalizacionPmWeb, obtenerPrestamosPmWeb: obtenerPrestamosPmWeb, guardarPrestamoPmWeb: guardarPrestamoPmWeb, resolverCambioMovilPrestamoPmWeb: resolverCambioMovilPrestamoPmWeb, eliminarPrestamoPmWeb: eliminarPrestamoPmWeb, registrarMovPrestamoPmWeb: registrarMovPrestamoPmWeb, eliminarMovPrestamoPmWeb: eliminarMovPrestamoPmWeb, aplicarCuotasPrestamosPmWeb: aplicarCuotasPrestamosPmWeb, guardarPreciosPmWeb: guardarPreciosPmWeb, serviciosTelecablePmWeb: serviciosTelecablePmWeb, agregarServiciosPmWeb: agregarServiciosPmWeb, guardarBancoPmWeb: guardarBancoPmWeb, generarBancoPmWeb: generarBancoPmWeb, validarReinstalacionPmWeb: validarReinstalacionPmWeb, editarOrdenesPmWeb: editarOrdenesPmWeb, agregarOrdenPmWeb: agregarOrdenPmWeb, eliminarOrdenPmWeb: eliminarOrdenPmWeb, crearApelacionPmWeb: crearApelacionPmWeb, resolverApelacionPmWeb: resolverApelacionPmWeb, vbSinFacturaPmWeb: vbSinFacturaPmWeb, registrarPagoPmWeb: registrarPagoPmWeb, verificarSemanaPmWeb: verificarSemanaPmWeb, sugerirContratistasPmWeb: sugerirContratistasPmWeb, aplicarSugerenciasPmWeb: aplicarSugerenciasPmWeb, marcarCronogramaEnviadoWeb: marcarCronogramaEnviadoWeb, obtenerInicioWeb: obtenerInicioWeb, asignarPrecioServicioPmWeb: asignarPrecioServicioPmWeb, loginPaso1_: loginPaso1_, loginPaso2_: loginPaso2_, refrescarWeb: refrescarWeb, prepararSistemaWeb: prepararSistemaWeb, guardarRevisionInvWeb: guardarRevisionInvWeb, obtenerRevisionesInvWeb: obtenerRevisionesInvWeb, obtenerRevisionInvWeb: obtenerRevisionInvWeb, marcarRevisionInvWeb: marcarRevisionInvWeb, obtenerReclutamientoWeb: obtenerReclutamientoWeb, guardarCandidatoWeb: guardarCandidatoWeb, eliminarCandidatoWeb: eliminarCandidatoWeb, guardarCitaWeb: guardarCitaWeb, cambiarEstadoCitaWeb: cambiarEstadoCitaWeb, eliminarCitaWeb: eliminarCitaWeb, subirDocCandidatoWeb: subirDocCandidatoWeb, obtenerDocCandidatoWeb: obtenerDocCandidatoWeb, eliminarDocCandidatoWeb: eliminarDocCandidatoWeb, importarCandidatosWeb: importarCandidatosWeb, guardarBloquesRecWeb: guardarBloquesRecWeb, configurarFormRecWeb: configurarFormRecWeb, obtenerFormPostulacionWeb: obtenerFormPostulacionWeb, enviarPostulacionWeb: enviarPostulacionWeb, obtenerSuspendidasPeriodoWeb: obtenerSuspendidasPeriodoWeb, decidirCandidatosWeb: decidirCandidatosWeb, contarNuevosRecWeb: contarNuevosRecWeb, extenderEnlaceFirmaInvWeb: extenderEnlaceFirmaInvWeb, estadoEnlaceFirmaInvWeb: estadoEnlaceFirmaInvWeb, guardarServicioCotWeb: guardarServicioCotWeb, eliminarServicioCotWeb: eliminarServicioCotWeb};
+return {loginWeb: loginWeb, miPerfilWeb: miPerfilWeb, guardarFotoPerfilWeb: guardarFotoPerfilWeb, validarSesionWeb: validarSesionWeb, logoutWeb: logoutWeb, cambiarClaveWeb: cambiarClaveWeb, listarUsuariosWeb: listarUsuariosWeb, crearUsuarioWeb: crearUsuarioWeb, colaboradoresSinUsuarioWeb: colaboradoresSinUsuarioWeb, crearUsuarioColaboradorWeb: crearUsuarioColaboradorWeb, eliminarUsuarioWeb: eliminarUsuarioWeb, actualizarUsuarioWeb: actualizarUsuarioWeb, obtenerDatosWeb: obtenerDatosWeb, obtenerSemanasWeb: obtenerSemanasWeb, cerrarCronogramaWeb: cerrarCronogramaWeb, obtenerCalendarioWeb: obtenerCalendarioWeb, obtenerRotacionBackupWeb: obtenerRotacionBackupWeb, guardarCalendarioWeb: guardarCalendarioWeb, obtenerHistorialWeb: obtenerHistorialWeb, agregarMovilWeb: agregarMovilWeb, actualizarMovilWeb: actualizarMovilWeb, obtenerHistorialMovilWeb: obtenerHistorialMovilWeb, darDeBajaMovilWeb: darDeBajaMovilWeb, reactivarMovilWeb: reactivarMovilWeb, exportarCalendarioClienteExcelWeb: exportarCalendarioClienteExcelWeb, obtenerResumenWeb: obtenerResumenWeb, obtenerFichasWeb: obtenerFichasWeb, guardarFichasWeb: guardarFichasWeb, obtenerPersonalWeb: obtenerPersonalWeb, buscarPersonaWeb: buscarPersonaWeb, obtenerVehiculosWeb: obtenerVehiculosWeb, deshacerSinTecnicosWeb: deshacerSinTecnicosWeb, guardarSalidaPersonalWeb: guardarSalidaPersonalWeb, obtenerCambiosFichasWeb: obtenerCambiosFichasWeb, exportarFichasExcelWeb: exportarFichasExcelWeb, obtenerSeguimientoWeb: obtenerSeguimientoWeb, guardarJustificacionTiempoWeb: guardarJustificacionTiempoWeb, guardarSeguimientoWeb: guardarSeguimientoWeb, guardarAlmuerzoWeb: guardarAlmuerzoWeb, guardarSalidaWeb: guardarSalidaWeb, corregirCorteWeb: corregirCorteWeb, eliminarCorteWeb: eliminarCorteWeb, obtenerAusenciasWeb: obtenerAusenciasWeb, guardarAusenciaWeb: guardarAusenciaWeb, marcarPenalizacionWeb: marcarPenalizacionWeb, eliminarAusenciaWeb: eliminarAusenciaWeb, importarFinalizadasWeb: importarFinalizadasWeb, guardarSuspendidaWeb: guardarSuspendidaWeb, marcarSuspendidasWeb: marcarSuspendidasWeb, guardarEstadoOtWeb: guardarEstadoOtWeb, eliminarSuspendidaWeb: eliminarSuspendidaWeb, historialBodegaWeb: historialBodegaWeb, obtenerDanadosInvWeb: obtenerDanadosInvWeb, registrarDanadoInvWeb: registrarDanadoInvWeb, editarDanadoInvWeb: editarDanadoInvWeb, eliminarDanadoInvWeb: eliminarDanadoInvWeb, obtenerBodegaWeb: obtenerBodegaWeb, guardarCategoriasInvWeb: guardarCategoriasInvWeb, guardarAlistosWeb: guardarAlistosWeb, obtenerAlistosWeb: obtenerAlistosWeb, cambiarEstadoAlistoWeb: cambiarEstadoAlistoWeb, aplicarAlistoWeb: aplicarAlistoWeb, despachoEntregaWeb: despachoEntregaWeb, avisarDanadosDespachoWeb: avisarDanadosDespachoWeb, obtenerRecepcionesDanadosWeb: obtenerRecepcionesDanadosWeb, revisarDanadosDespachoWeb: revisarDanadosDespachoWeb, obtenerMovimientosInvWeb: obtenerMovimientosInvWeb, guardarMovimientoInvWeb: guardarMovimientoInvWeb, firmarMovimientoInvWeb: firmarMovimientoInvWeb, crearEnlaceFirmaInvWeb: crearEnlaceFirmaInvWeb, obtenerFirmaPublicaWeb: obtenerFirmaPublicaWeb, guardarFirmaPublicaWeb: guardarFirmaPublicaWeb, obtenerFirmaInvWeb: obtenerFirmaInvWeb, aplicarAdminMovimientoInvWeb: aplicarAdminMovimientoInvWeb, eliminarMovimientoInvWeb: eliminarMovimientoInvWeb, guardarObjetivosWeb: guardarObjetivosWeb, aplicarCostosAdendumWeb: aplicarCostosAdendumWeb, guardarMaterialInvWeb: guardarMaterialInvWeb, importarConsumoWeb: importarConsumoWeb, obtenerConsumoDetalleWeb: obtenerConsumoDetalleWeb, corregirConsumoOtWeb: corregirConsumoOtWeb, obtenerCorreccionesConsumoWeb: obtenerCorreccionesConsumoWeb, compararConsumoWeb: compararConsumoWeb, marcarOtConsumoWeb: marcarOtConsumoWeb, obtenerCargaConsumoWeb: obtenerCargaConsumoWeb, eliminarCargaConsumoWeb: eliminarCargaConsumoWeb, importarDevolucionesWeb: importarDevolucionesWeb, obtenerDevolucionesWeb: obtenerDevolucionesWeb, obtenerHistorialDevolucionWeb: obtenerHistorialDevolucionWeb, registrarDevolucionLineaWeb: registrarDevolucionLineaWeb, recibirLineasDevolucionWeb: recibirLineasDevolucionWeb, registrarBoletaDevolucionWeb: registrarBoletaDevolucionWeb, obtenerBoletasDevolucionWeb: obtenerBoletasDevolucionWeb, anularBoletaDevolucionWeb: anularBoletaDevolucionWeb, registrarEntregaMovilWeb: registrarEntregaMovilWeb, justificarDevolucionWeb: justificarDevolucionWeb, editarJustificacionDevolucionWeb: editarJustificacionDevolucionWeb, cambiarEquipoDevolucionWeb: cambiarEquipoDevolucionWeb, revertirDevolucionWeb: revertirDevolucionWeb, eliminarPeriodoDevolucionesWeb: eliminarPeriodoDevolucionesWeb, aceptarAlertasBodegaWeb: aceptarAlertasBodegaWeb, obtenerNotificacionesWeb: obtenerNotificacionesWeb, obtenerConsumoInvWeb: obtenerConsumoInvWeb, obtenerCortesInvWeb: obtenerCortesInvWeb, crearCorteInvWeb: crearCorteInvWeb, obtenerConteoInvWeb: obtenerConteoInvWeb, guardarConteoInvWeb: guardarConteoInvWeb, justificarDiferenciaInvWeb: justificarDiferenciaInvWeb, cerrarCorteInvWeb: cerrarCorteInvWeb, resumenCierreCorteInvWeb: resumenCierreCorteInvWeb, eliminarCorteInvWeb: eliminarCorteInvWeb, reabrirCorteInvWeb: reabrirCorteInvWeb, cambiarFechaCorteInvWeb: cambiarFechaCorteInvWeb, guardarMapeoInvWeb: guardarMapeoInvWeb, compararClienteWeb: compararClienteWeb, cargarCatalogoOficialWeb: cargarCatalogoOficialWeb, aplicarObjetivoBaseWeb: aplicarObjetivoBaseWeb, unirMaterialInvWeb: unirMaterialInvWeb, eliminarMaterialesInvWeb: eliminarMaterialesInvWeb, kardexMaterialWeb: kardexMaterialWeb, guardarClienteCotWeb: guardarClienteCotWeb, eliminarClienteCotWeb: eliminarClienteCotWeb, guardarMaterialCotWeb: guardarMaterialCotWeb, eliminarMaterialCotWeb: eliminarMaterialCotWeb, importarMaterialesCotWeb: importarMaterialesCotWeb, obtenerCotizacionesWeb: obtenerCotizacionesWeb, obtenerCotizacionWeb: obtenerCotizacionWeb, guardarCotizacionWeb: guardarCotizacionWeb, cambiarEstadoCotWeb: cambiarEstadoCotWeb, subirFotoCotWeb: subirFotoCotWeb, eliminarFotoCotWeb: eliminarFotoCotWeb, obtenerArchivoCotWeb: obtenerArchivoCotWeb, guardarInformeCotWeb: guardarInformeCotWeb, guardarGastoCotWeb: guardarGastoCotWeb, marcarPagoGastoCotWeb: marcarPagoGastoCotWeb, anularGastoCotWeb: anularGastoCotWeb, eliminarGastoCotWeb: eliminarGastoCotWeb, guardarOCCotWeb: guardarOCCotWeb, facturarCotWeb: facturarCotWeb, registrarPagoFacturaCotWeb: registrarPagoFacturaCotWeb, revertirPagoFacturaCotWeb: revertirPagoFacturaCotWeb, revertirFacturaCotWeb: revertirFacturaCotWeb, archivarCotWeb: archivarCotWeb, desarchivarCotWeb: desarchivarCotWeb, enviarCotWeb: enviarCotWeb, eliminarCotizacionWeb: eliminarCotizacionWeb, configurarConsecutivoCotWeb: configurarConsecutivoCotWeb, miAccesoRhWeb: miAccesoRhWeb, obtenerRhWeb: obtenerRhWeb, guardarColaboradorWeb: guardarColaboradorWeb, importarHistorialPagosRhWeb: importarHistorialPagosRhWeb, eliminarPagosImportadosRhWeb: eliminarPagosImportadosRhWeb, crearSolicitudRhWeb: crearSolicitudRhWeb, cancelarSolicitudRhWeb: cancelarSolicitudRhWeb, resolverSolicitudRhWeb: resolverSolicitudRhWeb, obtenerPagosRhWeb: obtenerPagosRhWeb, planillaSemanaRhWeb: planillaSemanaRhWeb, guardarRubrosPlanillaRhWeb: guardarRubrosPlanillaRhWeb, agregarColaboradorEnvioPmWeb: agregarColaboradorEnvioPmWeb, agregarPersonalInternoPlWeb: agregarPersonalInternoPlWeb, guardarCuentaAhorroPmWeb: guardarCuentaAhorroPmWeb, desgloseFacturaPmWeb: desgloseFacturaPmWeb, guardarDesgloseFacturaPmWeb: guardarDesgloseFacturaPmWeb, planillaColaboradoresPmWeb: planillaColaboradoresPmWeb, registrarPlanillaRhWeb: registrarPlanillaRhWeb, registrarPagoRhWeb: registrarPagoRhWeb, eliminarPagoRhWeb: eliminarPagoRhWeb, obtenerAsistenciaRhWeb: obtenerAsistenciaRhWeb, marcarAsistenciaRhWeb: marcarAsistenciaRhWeb, guardarMiFichaRhWeb: guardarMiFichaRhWeb, guardarTasasRhWeb: guardarTasasRhWeb, obtenerTasasRhWeb: obtenerTasasRhWeb, obtenerReportePagosRhWeb: obtenerReportePagosRhWeb, registrarPagosLoteRhWeb: registrarPagosLoteRhWeb, obtenerEmpresaWeb: obtenerEmpresaWeb, guardarEmpresaPmWeb: guardarEmpresaPmWeb, anularEnvioPmWeb: anularEnvioPmWeb, obtenerPmWeb: obtenerPmWeb, guardarBorradorPagoPmWeb: guardarBorradorPagoPmWeb, obtenerSemanaPmWeb: obtenerSemanaPmWeb, importarSemanaPmWeb: importarSemanaPmWeb, eliminarSemanaPmWeb: eliminarSemanaPmWeb, estadoSemanaPmWeb: estadoSemanaPmWeb, editarOrdenPmWeb: editarOrdenPmWeb, aplicarListaPmWeb: aplicarListaPmWeb, guardarAjustePmWeb: guardarAjustePmWeb, eliminarAjustePmWeb: eliminarAjustePmWeb, guardarPagoPmWeb: guardarPagoPmWeb, guardarExtraPmWeb: guardarExtraPmWeb, aplicarMovilInternaPmWeb: aplicarMovilInternaPmWeb, deshacerMovilInternaPmWeb: deshacerMovilInternaPmWeb, guardarMovilInternaSemanaPmWeb: guardarMovilInternaSemanaPmWeb, quitarMovilInternaSemanaPmWeb: quitarMovilInternaSemanaPmWeb, aplicarMovilInternaSemanaPmWeb: aplicarMovilInternaSemanaPmWeb, deshacerMovilInternaSemanaPmWeb: deshacerMovilInternaSemanaPmWeb, eliminarExtraPmWeb: eliminarExtraPmWeb, copiarExtrasPmWeb: copiarExtrasPmWeb, guardarContratistaPmWeb: guardarContratistaPmWeb, estadoContratistaPmWeb: estadoContratistaPmWeb, importarContratistasPmWeb: importarContratistasPmWeb, completarNumerosOrdenPmWeb: completarNumerosOrdenPmWeb, historialContratistaPmWeb: historialContratistaPmWeb, limpiarDuplicadosPmWeb: limpiarDuplicadosPmWeb, pagosPmWeb: pagosPmWeb, listarPenalizacionesPmWeb: listarPenalizacionesPmWeb, reasignarPenalizacionPmWeb: reasignarPenalizacionPmWeb, obtenerPrestamosPmWeb: obtenerPrestamosPmWeb, guardarPrestamoPmWeb: guardarPrestamoPmWeb, resolverCambioMovilPrestamoPmWeb: resolverCambioMovilPrestamoPmWeb, eliminarPrestamoPmWeb: eliminarPrestamoPmWeb, registrarMovPrestamoPmWeb: registrarMovPrestamoPmWeb, eliminarMovPrestamoPmWeb: eliminarMovPrestamoPmWeb, aplicarCuotasPrestamosPmWeb: aplicarCuotasPrestamosPmWeb, guardarPreciosPmWeb: guardarPreciosPmWeb, serviciosTelecablePmWeb: serviciosTelecablePmWeb, agregarServiciosPmWeb: agregarServiciosPmWeb, guardarBancoPmWeb: guardarBancoPmWeb, generarBancoPmWeb: generarBancoPmWeb, validarReinstalacionPmWeb: validarReinstalacionPmWeb, editarOrdenesPmWeb: editarOrdenesPmWeb, agregarOrdenPmWeb: agregarOrdenPmWeb, eliminarOrdenPmWeb: eliminarOrdenPmWeb, crearApelacionPmWeb: crearApelacionPmWeb, resolverApelacionPmWeb: resolverApelacionPmWeb, vbSinFacturaPmWeb: vbSinFacturaPmWeb, registrarPagoPmWeb: registrarPagoPmWeb, verificarSemanaPmWeb: verificarSemanaPmWeb, sugerirContratistasPmWeb: sugerirContratistasPmWeb, aplicarSugerenciasPmWeb: aplicarSugerenciasPmWeb, marcarCronogramaEnviadoWeb: marcarCronogramaEnviadoWeb, obtenerInicioWeb: obtenerInicioWeb, asignarPrecioServicioPmWeb: asignarPrecioServicioPmWeb, loginPaso1_: loginPaso1_, loginPaso2_: loginPaso2_, refrescarWeb: refrescarWeb, prepararSistemaWeb: prepararSistemaWeb, guardarRevisionInvWeb: guardarRevisionInvWeb, obtenerRevisionesInvWeb: obtenerRevisionesInvWeb, obtenerRevisionInvWeb: obtenerRevisionInvWeb, marcarRevisionInvWeb: marcarRevisionInvWeb, obtenerReclutamientoWeb: obtenerReclutamientoWeb, guardarCandidatoWeb: guardarCandidatoWeb, eliminarCandidatoWeb: eliminarCandidatoWeb, guardarCitaWeb: guardarCitaWeb, cambiarEstadoCitaWeb: cambiarEstadoCitaWeb, eliminarCitaWeb: eliminarCitaWeb, subirDocCandidatoWeb: subirDocCandidatoWeb, obtenerDocCandidatoWeb: obtenerDocCandidatoWeb, eliminarDocCandidatoWeb: eliminarDocCandidatoWeb, importarCandidatosWeb: importarCandidatosWeb, guardarBloquesRecWeb: guardarBloquesRecWeb, configurarFormRecWeb: configurarFormRecWeb, obtenerFormPostulacionWeb: obtenerFormPostulacionWeb, enviarPostulacionWeb: enviarPostulacionWeb, obtenerSuspendidasPeriodoWeb: obtenerSuspendidasPeriodoWeb, decidirCandidatosWeb: decidirCandidatosWeb, contarNuevosRecWeb: contarNuevosRecWeb, extenderEnlaceFirmaInvWeb: extenderEnlaceFirmaInvWeb, estadoEnlaceFirmaInvWeb: estadoEnlaceFirmaInvWeb, guardarServicioCotWeb: guardarServicioCotWeb, eliminarServicioCotWeb: eliminarServicioCotWeb, crearLiberacionWeb: crearLiberacionWeb, actualizarLiberacionWeb: actualizarLiberacionWeb, regenerarEnlaceLiberacionWeb: regenerarEnlaceLiberacionWeb, guardarRepLiberacionWeb: guardarRepLiberacionWeb, listarLiberacionesWeb: listarLiberacionesWeb, obtenerLiberacionWeb: obtenerLiberacionWeb, anularLiberacionWeb: anularLiberacionWeb, obtenerLiberacionPublicaWeb: obtenerLiberacionPublicaWeb, firmarLiberacionPublicaWeb: firmarLiberacionPublicaWeb};
 })();
 
 /* =====================================================================
@@ -14190,7 +14359,7 @@ async function aplicarEfectos_(efectos) {
 
 /* ---------- Atención de /api ---------- */
 const PUBLICAS = new Set(['loginWeb', 'refrescarWeb']);
-const PUBLICAS_API = new Set(['obtenerFirmaPublicaWeb', 'guardarFirmaPublicaWeb', 'obtenerFormPostulacionWeb', 'enviarPostulacionWeb']);
+const PUBLICAS_API = new Set(['obtenerFirmaPublicaWeb', 'guardarFirmaPublicaWeb', 'obtenerFormPostulacionWeb', 'enviarPostulacionWeb', 'obtenerLiberacionPublicaWeb', 'firmarLiberacionPublicaWeb']);
 
 async function atender_(fn, args) {
   if (fn === 'loginWeb') {
