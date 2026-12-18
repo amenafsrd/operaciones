@@ -7308,12 +7308,15 @@ function libDatos_(nombre, cedula, fechaFin) {
   if (c.length < 9 || c.length > 12) throw new Error('Revisa el número de cédula (de 9 a 12 dígitos, sin guiones).');
   return { Nombre: n, Cedula: c, Fecha_Fin: libFecha_(fechaFin, true) };
 }
-function libOut_(r) { return { id: r.Id, numero: Number(r.Numero) || 0, creado: r.Creado, creadoPor: r.Creado_Por, nombre: r.Nombre, cedula: r.Cedula, fechaFin: r.Fecha_Fin, enlace: r.Estado === 'Pendiente' ? r.Enlace : '', estado: r.Estado || 'Pendiente', firmadaEl: r.Firmada_El, anuladaPor: r.Anulada_Por, anuladaMotivo: r.Anulada_Motivo }; }
+/* N.º de documento: CT-AAAA-NNNN (año de creación y consecutivo); es el que el cliente cita para verificarlo por correo */
+function libDoc_(r) { return 'CT-' + (String(r.Creado).slice(0, 4) || '0000') + '-' + ('0000' + (Number(r.Numero) || 0)).slice(-4); }
+function libOut_(r) { return { id: r.Id, documento: libDoc_(r), numero: Number(r.Numero) || 0, creado: r.Creado, creadoPor: r.Creado_Por, nombre: r.Nombre, cedula: r.Cedula, fechaFin: r.Fecha_Fin, enlace: r.Estado === 'Pendiente' ? r.Enlace : '', estado: r.Estado || 'Pendiente', firmadaEl: r.Firmada_El, anuladaPor: r.Anulada_Por, anuladaMotivo: r.Anulada_Motivo }; }
 function libImg_(arch, mime) { try { const b = DriveApp.getFileById(arch).getBlob(); return 'data:' + (mime || b.getContentType()) + ';base64,' + Utilities.base64Encode(b.getBytes()); } catch (e) { return ''; } }
-function libRep_() { return { repNombre: pmParam_('lib_rep_nombre', ''), repCargo: pmParam_('lib_rep_cargo', '') }; }
+function libRep_() { return { repCargo: pmParam_('lib_rep_cargo', '') }; }
 /* Todo lo necesario para dibujar y descargar la carta (lo usan el administrador y el técnico con su enlace) */
 function libCompleta_(r) {
-  return Object.assign(libOut_(r), { empresa: pmEmpresa_() }, libRep_(), r.Estado === 'Firmada' ? { cedulaImg: libImg_(r.Archivo_Cedula, r.Mime_Cedula), firmaImg: libImg_(r.Archivo_Firma, 'image/png') } : {});
+  /* La carta la firma electrónicamente el usuario que la emite (quien creó el registro) */
+  return Object.assign(libOut_(r), { empresa: pmEmpresa_(), repNombre: r.Creado_Por }, libRep_(), r.Estado === 'Firmada' ? { cedulaImg: libImg_(r.Archivo_Cedula, r.Mime_Cedula), firmaImg: libImg_(r.Archivo_Firma, 'image/png') } : {});
 }
 
 /* Administrador: crea el registro de un técnico y su enlace */
@@ -7364,12 +7367,12 @@ function regenerarEnlaceLiberacionWeb(token, id) {
     return libOut_(x);
   });
 }
-/* Administrador: nombre y cargo de quien firma por la empresa (sale en el bloque «Atentamente») */
-function guardarRepLiberacionWeb(token, nombre, cargo) {
+/* Administrador: cargo que sale junto a la firma electrónica (el nombre es el del usuario que emite la carta) */
+function guardarRepLiberacionWeb(token, cargo) {
   const ses = requerirSesion_(token, 'admin');
   return conBloqueo_(() => {
-    pmSetParam_('lib_rep_nombre', recTxt_(nombre, 100)); pmSetParam_('lib_rep_cargo', recTxt_(cargo, 80));
-    try { invLog_(ses, 'Constancia de traslado: quién firma por la empresa', '', ''); } catch (e) { }
+    pmSetParam_('lib_rep_cargo', recTxt_(cargo, 80));
+    try { invLog_(ses, 'Constancia de traslado: cargo de quien firma', '', ''); } catch (e) { }
     return libRep_();
   });
 }

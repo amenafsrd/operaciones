@@ -1519,7 +1519,8 @@
           <div id="lbConfig" style="border-top:1px solid #eee;padding:10px 2px 6px"></div>
         </div>
         <div class="panel" style="margin-top:12px">
-          <div class="panelHead"><h2>Constancias</h2></div>
+          <div class="panelHead"><h2>Constancias</h2>
+            <input id="lbBuscar" oninput="lbRender()" placeholder="🔎 Verificar: N.º de documento, nombre o cédula" style="padding:8px 10px;border-radius:8px;border:1px solid #ccc;min-width:280px"></div>
           <div id="lbTabla" class="tableWrap"><div class="loading">Cargando...</div></div>
         </div>
       </section>
@@ -16761,20 +16762,23 @@ async function abrirConstancias() {
 function lbUrl(enlace) { return location.origin + '/?constancia=' + enlace; }
 function lbRender() {
   const e = lbD.rep;
-  $('lbConfig').innerHTML = '<b>Quién firma la carta por la empresa</b> <span style="color:#777;font-size:12px">(sale en el bloque «Atentamente»)</span>' +
-    '<div class="grid2" style="margin-top:6px"><div class="field"><label>Nombre</label><input id="lbRepN" value="' + esc(e.repNombre) + '" maxlength="100"></div><div class="field"><label>Cargo</label><input id="lbRepC" value="' + esc(e.repCargo) + '" maxlength="80"></div></div>' +
+  $('lbConfig').innerHTML = '<b>Firma electrónica de la empresa</b> <span style="color:#777;font-size:12px">La carta la firma electrónicamente <b>el usuario que la emite</b> (' + esc(sesion.nombre || '') + '), con su nombre, este cargo, la fecha y el número de documento.</span>' +
+    '<div class="grid2" style="margin-top:6px"><div class="field"><label>Cargo que aparece junto a la firma</label><input id="lbRepC" value="' + esc(e.repCargo) + '" maxlength="80" placeholder="Ej.: Administración"></div></div>' +
     '<button class="btn secondary" onclick="lbGuardarRep()">💾 Guardar</button>' +
-    ((EMP && EMP.cedula) ? '' : ' <span style="color:#b26a00;font-size:12px">⚠️ La cédula jurídica de la empresa no está configurada; saldrá en blanco en la carta.</span>');
-  const c = lbD.cartas;
-  if (!c.length) { $('lbTabla').innerHTML = '<div class="empty">Todavía no hay constancias. Escriba los datos del técnico arriba y pulse «Crear constancia y enlace».</div>'; return; }
+    ((EMP && EMP.cedula) ? '' : ' <span style="color:#b26a00;font-size:12px">⚠️ La cédula jurídica de la empresa no está configurada; saldrá en blanco en la carta.</span>') +
+    ((EMP && EMP.correo) ? '' : ' <span style="color:#b26a00;font-size:12px">⚠️ El correo de la empresa no está configurado; la carta no podrá indicar a dónde escribir para verificarla.</span>');
+  const q = ($('lbBuscar') ? $('lbBuscar').value : '').trim().toLowerCase();
+  const c = lbD.cartas.filter(x => !q || (x.documento + ' ' + x.nombre + ' ' + x.cedula).toLowerCase().indexOf(q) >= 0);
+  if (!lbD.cartas.length) { $('lbTabla').innerHTML = '<div class="empty">Todavía no hay constancias. Escriba los datos del técnico arriba y pulse «Crear constancia y enlace».</div>'; return; }
   const btn = (f, t, tt, cls) => '<button class="btn ' + (cls || 'secondary') + '" style="padding:4px 9px" onclick="' + f + '" title="' + tt + '">' + t + '</button> ';
-  $('lbTabla').innerHTML = '<table><thead><tr><th>N.º</th><th>Creada</th><th>Técnico</th><th>Cédula</th><th>Finalizó labores</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>' +
+  if (!c.length) { $('lbTabla').innerHTML = '<div class="empty">Ningún documento coincide con la búsqueda.</div>'; return; }
+  $('lbTabla').innerHTML = '<table><thead><tr><th>Documento</th><th>Creada</th><th>Técnico</th><th>Cédula</th><th>Finalizó labores</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>' +
     c.map(x => {
       const id = esc(x.id);
       const est = x.estado === 'Firmada' ? '✅ Firmada<div style="font-size:11px;color:#666">' + esc(lbFechaCorta(x.firmadaEl)) + ' ' + esc(String(x.firmadaEl).slice(11, 16)) + '</div>' : x.estado === 'Anulada' ? '<span title="' + esc((x.anuladaPor || '') + ': ' + (x.anuladaMotivo || '')) + '">🚫 Anulada</span>' : '⏳ Esperando al técnico';
       const acc = x.estado === 'Pendiente' ? btn("lbEnlaceVer('" + id + "')", '🔗 Enlace', 'Copiar el enlace para el técnico', 'primary') + btn("lbEditar('" + id + "')", '✏️', 'Corregir los datos') + btn("lbRegen('" + id + "')", '🔄', 'Generar un enlace nuevo (el anterior deja de funcionar)') + btn("lbAnular('" + id + "')", '🚫', 'Anular')
         : x.estado === 'Firmada' ? btn("lbPdf('" + id + "')", '📄 Carta', 'Descargar la carta en PDF', 'primary') + btn("lbVer('" + id + "')", '🪪', 'Ver cédula y firma') + btn("lbAnular('" + id + "')", '🚫', 'Anular') : '';
-      return '<tr' + (x.estado === 'Anulada' ? ' style="opacity:.55"' : '') + '><td>' + x.numero + '</td><td>' + esc(lbFechaCorta(x.creado)) + '</td><td style="text-align:left"><b>' + esc(x.nombre) + '</b></td><td>' + esc(x.cedula) + '</td><td>' + esc(lbFechaCorta(x.fechaFin) || '—') + '</td><td>' + est + '</td><td style="white-space:nowrap">' + acc + '</td></tr>';
+      return '<tr' + (x.estado === 'Anulada' ? ' style="opacity:.55"' : '') + '><td style="white-space:nowrap"><b>' + esc(x.documento) + '</b></td><td>' + esc(lbFechaCorta(x.creado)) + '</td><td style="text-align:left"><b>' + esc(x.nombre) + '</b></td><td>' + esc(x.cedula) + '</td><td>' + esc(lbFechaCorta(x.fechaFin) || '—') + '</td><td>' + est + '</td><td style="white-space:nowrap">' + acc + '</td></tr>';
     }).join('') + '</tbody></table>';
 }
 async function lbCrear() {
@@ -16789,14 +16793,14 @@ function lbEnlaceVer(id) { const x = lbD.cartas.find(c => c.id === id); if (x) l
 function lbEnlaceModal(x, titulo) {
   const url = lbUrl(x.enlace);
   const msg = 'Hola ' + x.nombre.split(/\s+/)[0] + ', por favor abre este enlace, sube la foto de tu cédula, firma y descarga tu constancia para el traslado: ' + url;
-  devModal('<h3>' + esc(titulo) + '</h3><div style="font-size:13px;color:#555;margin-bottom:8px">' + esc(x.nombre) + ' · cédula ' + esc(x.cedula) + ' · finalizó labores el ' + esc(lbFechaCorta(x.fechaFin)) + '</div>' +
+  devModal('<h3>' + esc(titulo) + '</h3><div style="font-size:13px;color:#555;margin-bottom:8px"><b>' + esc(x.documento) + '</b> · ' + esc(x.nombre) + ' · cédula ' + esc(x.cedula) + ' · finalizó labores el ' + esc(lbFechaCorta(x.fechaFin)) + '</div>' +
     '<input readonly id="lbEnl" value="' + esc(url) + '" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:8px;background:#f7f7f7" onclick="this.select()">' +
     '<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end"><button class="btn secondary" onclick="devCerrar()">Cerrar</button>' +
     '<a class="btn secondary" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(msg) + '" style="text-decoration:none">💬 Enviar por WhatsApp</a>' +
     '<button class="btn primary" onclick="copiarTexto($(\'lbEnl\').value)">📋 Copiar enlace</button></div>');
 }
 async function lbGuardarRep() {
-  try { lbD.rep = await api('guardarRepLiberacionWeb', $('lbRepN').value, $('lbRepC').value); toast('Guardado.'); lbRender(); } catch (e) { mostrarError(e); }
+  try { lbD.rep = await api('guardarRepLiberacionWeb', $('lbRepC').value); toast('Guardado.'); lbRender(); } catch (e) { mostrarError(e); }
 }
 function lbEditar(id) {
   const x = lbD.cartas.find(c => c.id === id); if (!x) return;
@@ -16838,16 +16842,17 @@ async function lbPdfGen(r) {
   const par = (t, o) => {
     o = o || {};
     d.setFont('helvetica', o.b ? 'bold' : 'normal'); d.setFontSize(o.sz || 10);
-    const ind = o.ind || 0, L = d.splitTextToSize(String(t), W - ind), LH = 4.5;
-    necesita(L.length * LH + (o.after == null ? 2.5 : o.after));
+    const ind = o.ind || 0, L = d.splitTextToSize(String(t), W - ind), LH = 4.4;
+    necesita(L.length * LH + (o.after == null ? 2.2 : o.after));
     d.text(L, M + ind, y);
-    y += L.length * LH + (o.after == null ? 2.5 : o.after);
+    y += L.length * LH + (o.after == null ? 2.2 : o.after);
   };
   const tipo = src => /^data:image\/png/.test(src) ? 'PNG' : 'JPEG';
   try { d.addImage(CT_LOGO, 'PNG', M, y - 2, 34, 34 * CT_LOGO_H / CT_LOGO_W); } catch (e) { }
   d.setFont('helvetica', 'bold'); d.setFontSize(12); d.text(String(E.nombre || ''), M + 40, y + 4);
   d.setFont('helvetica', 'normal'); d.setFontSize(9); d.setTextColor(90);
   [E.cedula ? 'Cédula jurídica ' + E.cedula : '', E.telefono ? 'Tel. ' + E.telefono : '', E.correo || ''].filter(Boolean).forEach((t, i) => d.text(t, M + 40, y + 10 + i * 5));
+  d.setFont('helvetica', 'bold'); d.setFontSize(9); d.setTextColor(163, 22, 22); d.text('Documento N.º ' + (r.documento || ''), 216 - M, 20, { align: 'right' });
   d.setTextColor(0); y += 22; d.setDrawColor(163, 22, 22); d.setLineWidth(0.7); d.line(M, y, 216 - M, y); y += 7;
   d.setFont('helvetica', 'bold'); d.setFontSize(12.5);
   const tit = d.splitTextToSize('FINIQUITO LABORAL Y AUTORIZACIÓN DE TRASLADO A OTRA EMPRESA CONTRATISTA', W);
@@ -16857,18 +16862,25 @@ async function lbPdfGen(r) {
   par('Asunto: Constancia de finalización de relación laboral y autorización de traslado', { b: 1, after: 5 });
   par(T.intro, { after: 4 });
   par(T.asimismo, { after: 2 });
-  T.puntos.forEach((t, i) => { par((i + 1) + '.', { after: -4.5 }); par(t, { ind: 7, after: 2 }); });
+  T.puntos.forEach((t, i) => { par((i + 1) + '.', { after: -4.4 }); par(t, { ind: 7, after: 2 }); });
   y += 2;
   par(T.aut1); par(T.aut2); par(T.cierre, { after: 6 });
-  necesita(52);
-  par('Atentamente,', { after: 10 });
-  d.setDrawColor(60); d.setLineWidth(0.3); d.line(M, y, M + 80, y); y += 4.5;
+  necesita(50);
+  par('Atentamente,', { after: 1 });
+  /* Firma electrónica de la empresa: la firma quien emite la carta */
+  const fe = String(r.creado || '').slice(0, 10), he = String(r.creado || '').slice(11, 16);
+  d.setDrawColor(163, 22, 22); d.setLineWidth(0.4); d.roundedRect(M, y, 92, 16, 1.5, 1.5);
+  d.setTextColor(25, 40, 110); d.setFont('times', 'bolditalic'); d.setFontSize(15); d.text(String(r.repNombre || ''), M + 3, y + 7.2, { maxWidth: 86 });
+  d.setFont('helvetica', 'normal'); d.setFontSize(6.5); d.setTextColor(90);
+  d.text('FIRMADO ELECTRÓNICAMENTE · ' + lbFechaCorta(fe) + ' ' + he, M + 3, y + 11.4);
+  d.text('Documento N.º ' + (r.documento || ''), M + 3, y + 14.6);
+  d.setTextColor(0); y += 21.5;
   par('Nombre: ' + (r.repNombre || '____________________________'), { after: 0 });
   par('Cargo: ' + (r.repCargo || '______________________________'), { after: 0 });
   par('Empresa: ' + (E.nombre || ''), { after: 0 });
   par('Cédula jurídica: ' + (E.cedula || '_____________________'), { after: 0 });
   par('Teléfono: ' + (E.telefono || '___________________________'), { after: 0 });
-  par('Firma y sello de la empresa', { b: 1, after: 4 });
+  par('Firma y sello de la empresa', { b: 1, after: 0 });
   nuevaPag();
   d.setDrawColor(163, 22, 22); d.setLineWidth(0.5); d.line(M, y, 216 - M, y); y += 7;
   par('ACEPTACIÓN DEL COLABORADOR', { b: 1, sz: 11, after: 3 });
@@ -16888,7 +16900,12 @@ async function lbPdfGen(r) {
     } catch (e) { par('(No se pudo incluir la imagen de la cédula.)'); }
   }
   const n = d.getNumberOfPages();
-  for (let i = 1; i <= n; i++) { d.setPage(i); d.setFont('helvetica', 'normal'); d.setFontSize(8); d.setTextColor(130); d.text('Registro N.º ' + r.numero + ' · Página ' + i + ' de ' + n, 108, 272, { align: 'center' }); }
+  const via = E.correo ? 'escriba a ' + E.correo : E.telefono ? 'llame al ' + E.telefono : 'comuníquese con la empresa';
+  for (let i = 1; i <= n; i++) {
+    d.setPage(i); d.setFont('helvetica', 'normal'); d.setFontSize(7); d.setTextColor(120);
+    d.text('Verificación: ' + via + ', indicando el N.º de documento y la cédula.', 108, 267, { align: 'center' });
+    d.text('Documento N.º ' + (r.documento || '') + ' · Página ' + i + ' de ' + n, 108, 272, { align: 'center' });
+  }
   pmBajar(new Blob([d.output('arraybuffer')], { type: 'application/pdf' }), 'Constancia_traslado_' + r.nombre.replace(/[^\wáéíóúñÁÉÍÓÚÑ]+/g, '_') + '.pdf');
 }
 
@@ -16920,7 +16937,7 @@ function lbpPintar() {
   const T = lbTextos(lbpDoc), x = lbpDoc;
   $('lbpCuerpo').innerHTML = lbpEnc() +
     '<h2 style="margin:4px 0 4px;color:#a31616;font-size:18px">Constancia de finalización de relación laboral y autorización de traslado</h2>' +
-    '<div style="font-size:14px;line-height:1.6;margin:8px 0;padding:10px;background:#f6f7fa;border:1px solid #dde;border-radius:8px"><b>Técnico:</b> ' + esc(x.nombre) + '<br><b>Cédula:</b> ' + esc(x.cedula) + '<br><b>Finalizó labores:</b> ' + esc(lbFechaLarga(x.fechaFin)) + '</div>' +
+    '<div style="font-size:14px;line-height:1.6;margin:8px 0;padding:10px;background:#f6f7fa;border:1px solid #dde;border-radius:8px"><b>Documento N.º:</b> ' + esc(x.documento) + '<br><b>Técnico:</b> ' + esc(x.nombre) + '<br><b>Cédula:</b> ' + esc(x.cedula) + '<br><b>Finalizó labores:</b> ' + esc(lbFechaLarga(x.fechaFin)) + '</div>' +
     '<div style="font-size:13px;color:#555;margin-bottom:6px">Si algún dato no es correcto, avísale a la empresa antes de firmar.</div>' +
     '<details style="margin:8px 0"><summary style="cursor:pointer;font-weight:700">📄 Leer el texto de la constancia</summary><div style="font-size:13px;line-height:1.55;margin-top:6px"><p>' + esc(T.intro) + '</p><p>' + esc(T.asimismo) + '</p><ol>' + T.puntos.map(t => '<li>' + esc(t) + '</li>').join('') + '</ol><p>' + esc(T.aut1) + '</p><p>' + esc(T.aut2) + '</p></div></details>' +
     '<div class="field"><label>Foto de tu cédula (por el frente) *</label><input type="file" id="lbpFile" accept="image/*" onchange="lbpFotoElegida(this)"><div id="lbpPrev" style="margin-top:6px"></div></div>' +
@@ -18919,6 +18936,6 @@ async function cpCompartir() {
   </div>
 </div>
 
-<div id="verSello" style="position:fixed;right:8px;bottom:4px;font:11px Arial;color:#8896a8;z-index:5;pointer-events:none">Versión estándar 234 · 18-dic 17:18</div>
+<div id="verSello" style="position:fixed;right:8px;bottom:4px;font:11px Arial;color:#8896a8;z-index:5;pointer-events:none">Versión estándar 235 · 18-dic 17:30</div>
 </body>
 </html>
