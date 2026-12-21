@@ -12199,6 +12199,27 @@ function devBoletaCalc() {
   window._devEq = eq;
   $('dvTabla').innerHTML = Object.keys(eq).sort().map(e => '<tr><td>' + esc(e) + '</td><td>' + fmtN(eq[e]) + '</td><td><input class="dvQ" data-eq="' + esc(e) + '" type="number" min="0" max="' + eq[e] + '" value="0" style="width:80px"></td></tr>').join('') || '<tr><td colspan="3" style="color:#888">Sin pendientes.</td></tr>';
 }
+/* Equipos que se pueden agregar a una boleta aunque no estén pendientes en la semana */
+function devEquiposOpc() {
+  const n = {}; devDatos.lineas.forEach(o => { if (o.equipo) n[o.equipo] = 1; });
+  DEV_EQ_FIJOS.concat(['ROUTER_WIFI_PRO']).forEach(e => { n[e] = 1; });
+  return '<option value="">Elegir equipo…</option>' + Object.keys(n).sort().map(e => '<option value="' + esc(e) + '">' + esc(e) + '</option>').join('') + '<option value="__otro">➕ Otro (escribir el nombre)…</option>';
+}
+function devExtraAgregar() {
+  let e = $('dvXSel').value;
+  if (e === '__otro') e = ($('dvXOtro').value || '').trim().replace(/\s+/g, '_').toUpperCase();
+  const q = +$('dvXQ').value || 0;
+  if (!e) { toast('Elige el equipo.'); return; }
+  if (q <= 0) { toast('Indica la cantidad.'); return; }
+  window._devExtras[e] = (window._devExtras[e] || 0) + q;
+  $('dvXSel').value = ''; $('dvXOtro').value = ''; $('dvXOtro').style.display = 'none'; $('dvXQ').value = 1;
+  devExtraPintar();
+}
+function devExtraQuitar(e) { delete window._devExtras[e]; devExtraPintar(); }
+function devExtraPintar() {
+  const X = window._devExtras || {};
+  $('dvExtras').innerHTML = Object.keys(X).map(e => '<div style="display:flex;gap:8px;align-items:center;padding:3px 0"><b>' + esc(e) + '</b> × ' + fmtN(X[e]) + ' <button class="btn secondary" style="padding:2px 8px" onclick="devExtraQuitar(\'' + esc(e).replace(/'/g, '') + '\')">✖</button></div>').join('');
+}
 function devBoletaTodo() { document.querySelectorAll('#devModal .dvQ').forEach(x => { x.value = x.max; }); }
 function devRecibirSemana(k) {
   const A = devDatos.lineas.filter(o => (o.periodo || '(sin periodo)') === k && o.pendiente > 0);
@@ -12211,18 +12232,24 @@ function devRecibirSemana(k) {
     Object.keys(mv).sort((a, b) => String(mv[a]).localeCompare(String(mv[b]), 'es', { numeric: true })).map(x => '<option value="' + esc(x) + '">Solo ' + esc(mv[x]) + '</option>').join('') + '</select></div>' +
     '<label class="chkInline" style="margin:4px 0 8px;background:#fff8e1;border-radius:8px;padding:8px 10px"><input type="checkbox" id="dvMapear" onchange="$(\'dvDetalle\').style.display = this.checked ? \'none\' : \'\'"> <span><b>Solo marcar la semana como entregada</b> (queda anotada la boleta, pero <u>no descuenta</u> los pendientes aunque falten equipos)</span></label>' +
     '<div id="dvDetalle"><div style="font-size:12px;color:#777;margin-bottom:6px">Anota cuántos equipos de cada tipo trae esta boleta. Pueden ser equipos sobrantes que se usan para completar lo pendiente de otras móviles: esas líneas quedan devueltas y no se vuelven a pedir. La boleta no se puede registrar dos veces.</div>' +
-    '<table class="table" style="min-width:0"><thead><tr><th class="left">Equipo</th><th>Pendiente</th><th>Entrega en boleta</th></tr></thead><tbody id="dvTabla"></tbody></table></div>' +
+    '<table class="table" style="min-width:0"><thead><tr><th class="left">Equipo</th><th>Pendiente</th><th>Entrega en boleta</th></tr></thead><tbody id="dvTabla"></tbody></table>' +
+    '<div style="margin-top:10px;border:1px dashed #bbb;border-radius:10px;padding:10px"><b style="font-size:13px">➕ Otro equipo que trae la boleta</b><div style="font-size:12px;color:#777;margin:2px 0 6px">Para equipos que no aparecen arriba (por ejemplo router o cajas T_PLAY_PRO, sobrantes). Se anotan en la boleta y no descuentan pendientes.</div>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select id="dvXSel" onchange="$(\'dvXOtro\').style.display = this.value === \'__otro\' ? \'\' : \'none\'" style="min-width:200px">' + devEquiposOpc() + '</select>' +
+    '<input id="dvXOtro" placeholder="Nombre del equipo" style="display:none;width:170px"><input id="dvXQ" type="number" min="1" value="1" style="width:80px"><button class="btn secondary" onclick="devExtraAgregar()">Agregar</button></div>' +
+    '<div id="dvExtras" style="margin-top:8px"></div></div></div>' +
     '<div class="modalActions"><button class="btn" onclick="devCerrar()">Cancelar</button><button class="btn primary" onclick="devGuardarBoleta()">Registrar boleta</button></div>');
-  devBoletaCalc();
+  window._devExtras = {}; devBoletaCalc();
 }
 function devGuardarBoleta() {
   if (!$('dvBol').value.trim()) { toast('Escribe el número de boleta.'); return; }
   const c = {}; let t = 0;
   const mapear = $('dvMapear') && $('dvMapear').checked;
   document.querySelectorAll('#devModal .dvQ').forEach(x => { const q = +x.value || 0; if (q > 0) { c[x.dataset.eq] = q; t += q; } });
-  if (!t && !mapear) { toast('Indica al menos una cantidad, o marca «Solo marcar la semana como entregada».'); return; }
+  const X = mapear ? {} : Object.assign({}, window._devExtras || {});
+  const tx = Object.keys(X).reduce((a, e) => a + X[e], 0);
+  if (!t && !tx && !mapear) { toast('Indica al menos una cantidad, o marca «Solo marcar la semana como entregada».'); return; }
   const k = window._devSemK;
-  devLlamar('registrarBoletaDevolucionWeb', [k === '(sin periodo)' ? '' : k, $('dvFecha').value, $('dvBol').value.trim(), mapear ? {} : c, $('dvMovSel').value && (devDatos.lineas.find(o => (o.idMovil || o.movil) === $('dvMovSel').value) || {}).idMovil || '', mapear], mapear ? 'Semana marcada como entregada con la boleta (pendientes sin descontar).' : 'Boleta registrada (' + t + ' equipos).');
+  devLlamar('registrarBoletaDevolucionWeb', [k === '(sin periodo)' ? '' : k, $('dvFecha').value, $('dvBol').value.trim(), mapear ? {} : c, $('dvMovSel').value && (devDatos.lineas.find(o => (o.idMovil || o.movil) === $('dvMovSel').value) || {}).idMovil || '', mapear, X], mapear ? 'Semana marcada como entregada con la boleta (pendientes sin descontar).' : 'Boleta registrada (' + (t + tx) + ' equipos).');
 }
 
 function devEntregaMovil(i) {
@@ -17870,6 +17897,7 @@ function ctPintarDetalle() {
     } else {
       const hayTrabajo = (c.listaGastos && c.listaGastos.length) || (c.fotos && c.fotos.length) || c.informe || c.ocNumero;
       (CT_ACC[c.estado] || []).filter(a => !(c.estado === 'ACEPTADA' && a[0] === 'ENVIADA' && hayTrabajo)).forEach(a => { h += '<button class="btn ' + a[2] + '" onclick="ctCambiar(\'' + a[0] + '\')">' + a[1] + '</button>'; });
+      if (c.estado === 'ENVIADA' || esAdmin()) h += '<button class="btn secondary" title="Cambia la fecha que ve el cliente y conserva el número. Las fechas anteriores quedan en el historial" onclick="ctFechaAbrir()">📅 Actualizar fecha</button>';
       if (esAdmin()) h += '<button class="btn secondary" style="color:#b3261e" title="Solo administrador. Borra la cotización con sus gastos, fotos e historial" onclick="ctEliminar()">🗑️ Eliminar cotización</button>';
       h += c.estado === 'ARCHIVADA' ? '<button class="btn secondary" onclick="ctDesarchivar()">📂 Desarchivar</button>' : (c.estado === 'ENVIADA' ? '<button class="btn secondary" title="Para cuando el cliente no responde" onclick="ctArchivar()">🗄️ Archivar (sin respuesta)</button>' : '');
     }
@@ -17923,7 +17951,8 @@ function ctVerRes() {
       c.viat.map(d => { const p = String(d.unidad || '').split('x'); return '<tr><td class="left">' + esc(d.material) + '</td><td>' + esc(p[0] || '') + '</td><td>' + esc(p[1] || '') + '</td><td>₡' + Math.round(d.costo).toLocaleString('es-CR') + '</td><td><b>₡' + Math.round(d.cantidad * d.costo).toLocaleString('es-CR') + '</b></td></tr>'; }).join('') +
       '</tbody></table></div><div style="margin-top:6px;font-size:13px">Total ₡' + Math.round(crc).toLocaleString('es-CR') + (M === 'USD' ? ' ÷ TC ' + c.tc : '') + ' = <b>' + ctMoney(tot, M) + '</b></div></details>';
   }
-  $('ctCuerpo').innerHTML = '<div class="ctKv"><b>Fecha</b><span>' + esc(fmtFechaSeg(c.fecha)) + '</span><b>Cliente</b><span>' + esc(c.cliente) + '</span><b>Contacto</b><span>' + esc(c.contacto || '—') + '</span><b>Proyecto</b><span>' + esc(c.proyecto || '—') + '</span>' +
+  $('ctCuerpo').innerHTML = '<div class="ctKv"><b>Fecha</b><span>' + esc(fmtFechaSeg(c.fecha)) + '</span>' +
+    ((c.fechasEmitidas && c.fechasEmitidas.length > 1) ? '<b>Emitida antes</b><span style="color:#555">' + esc(c.fechasEmitidas.slice(0, -1).map(fmtFechaSeg).join(' · ')) + ' <i style="font-size:12px">(interno, no sale en el PDF)</i></span>' : '') + '<b>Cliente</b><span>' + esc(c.cliente) + '</span><b>Contacto</b><span>' + esc(c.contacto || '—') + '</span><b>Proyecto</b><span>' + esc(c.proyecto || '—') + '</span>' +
     '<b>Dirección</b><span>' + esc(c.direccion || '—') + '</span><b>Correo</b><span>' + esc(c.correo || '—') + '</span><b>Teléfono</b><span>' + esc(c.telefono || '—') + '</span>' +
     '<b>Moneda</b><span>' + (M === 'CRC' ? 'Colones (₡)' : 'Dólares ($)') + ' · TC ' + c.tc + '</span>' +
     (c.obs ? '<b>Observaciones</b><span>' + esc(c.obs) + '</span>' : '') + '<b>Creada por</b><span>' + esc(c.creadoPor) + '</span></div>' +
@@ -18030,6 +18059,23 @@ async function ctEnviar() {
     await ctAbrir(r.cotizacion);
     ctPdf();
   } catch (e) { mostrarError(e, 'No se pudo enviar la cotización.'); }
+}
+
+function ctFechaAbrir() {
+  const c = ctActual;
+  devModal('<h3>📅 Actualizar fecha de la cotización ' + esc(ctNum(c.cotizacion)) + '</h3>' +
+    '<p style="font-size:13px;color:#555;margin:0 0 10px">La cotización conserva su número y el PDF saldrá con la fecha nueva. Internamente queda registrada cada fecha en el historial.</p>' +
+    '<div class="field"><label>Fecha actual</label><input value="' + esc(fmtFechaSeg(c.fecha)) + '" disabled></div>' +
+    '<div class="field"><label>Nueva fecha</label><input type="date" id="cfeNueva" value="' + hoyISO() + '"></div>' +
+    '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn secondary" onclick="devCerrar()">Cancelar</button><button class="btn success" id="cfeBtn" onclick="ctFechaGuardar()">Actualizar fecha</button></div>');
+}
+
+async function ctFechaGuardar() {
+  const c = ctActual, f = $('cfeNueva').value;
+  if (!f) { toast('Elige la fecha.'); return; }
+  $('cfeBtn').disabled = true;
+  try { await api('actualizarFechaCotWeb', c.cotizacion, f); devCerrar(); toast('Fecha actualizada. La cotización conserva el N.º ' + ctNum(c.cotizacion) + '.'); const n = c.cotizacion; await ctCargar(); ctAbrir(n, true); }
+  catch (e) { $('cfeBtn').disabled = false; mostrarError(e, 'No se pudo actualizar la fecha.'); }
 }
 
 async function ctArchivar() {
@@ -18936,6 +18982,6 @@ async function cpCompartir() {
   </div>
 </div>
 
-<div id="verSello" style="position:fixed;right:8px;bottom:4px;font:11px Arial;color:#8896a8;z-index:5;pointer-events:none">Versión estándar 235 · 18-dic 17:30</div>
+<div id="verSello" style="position:fixed;right:8px;bottom:4px;font:11px Arial;color:#8896a8;z-index:5;pointer-events:none">Versión estándar 237 · 21-dic 10:54</div>
 </body>
 </html>
