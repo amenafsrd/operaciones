@@ -1458,12 +1458,14 @@
           <button id="rhTSol" onclick="rhTab('sol')">Solicitudes</button>
           <button id="rhTCol" onclick="rhTab('col')">Colaboradores</button>
           <button id="rhTAsi" onclick="rhTab('asi')">Asistencia</button>
+          <button id="rhTPla" onclick="rhTab('pla')">Planilla por días</button>
           <button id="rhTPag" onclick="rhTab('pag')">Pagos</button>
         </div>
         <div id="rhPMis"></div>
         <div id="rhPSol" style="display:none"></div>
         <div id="rhPCol" style="display:none"></div>
         <div id="rhPAsi" style="display:none"></div>
+        <div id="rhPPla" style="display:none"></div>
         <div id="rhPPag" style="display:none"></div>
       </section>
 
@@ -6540,7 +6542,7 @@ async function abrirColab() {
   const adm = rhDatos.admin, mio = !!rhDatos.mio;
   $('rhTMis').style.display = mio ? '' : 'none';
   ['Sol', 'Col', 'Pag'].forEach(x => { $('rhT' + x).style.display = adm ? '' : 'none'; });
-  $('rhTAsi').style.display = adm ? '' : 'none';
+  $('rhTAsi').style.display = adm ? '' : 'none'; $('rhTPla').style.display = adm ? '' : 'none';
   let t = rhTabAct;
   if (!t || (t === 'mis' && !mio) || (t !== 'mis' && !adm)) t = adm ? ((rhDatos.solicitudes || []).some(x => x.estado === 'Pendiente') ? 'sol' : (mio ? 'mis' : 'sol')) : 'mis';
   rhTab(t);
@@ -6548,7 +6550,7 @@ async function abrirColab() {
 
 function rhTab(t) {
   rhTabAct = t;
-  ['mis', 'sol', 'col', 'asi', 'pag'].forEach(x => {
+  ['mis', 'sol', 'col', 'asi', 'pla', 'pag'].forEach(x => {
     $('rhP' + x.charAt(0).toUpperCase() + x.slice(1)).style.display = x === t ? 'block' : 'none';
     $('rhT' + x.charAt(0).toUpperCase() + x.slice(1)).classList.toggle('active', x === t);
   });
@@ -6556,6 +6558,7 @@ function rhTab(t) {
   if (t === 'sol') rhRenderSol();
   if (t === 'col') rhRenderCol();
   if (t === 'asi') rhRenderAsi();
+  if (t === 'pla') rhRenderPla();
   if (t === 'pag') rhRenderPag();
   sideRefrescar();
 }
@@ -6564,8 +6567,9 @@ function rhTab(t) {
 
 let rhAsiTipo = '', rhAsiRef = '', rhAsiData = null;
 const rhAsiEst = {
-  LAB: ['✓', 'Laborado', '#1b6b3a', '#d6f0e0'], AUS: ['A', 'Ausencia', '#a31616', '#fde8e8'], LIB: ['L', 'Día libre', '#555', '#e6e6e6'], FER: ['F', 'Feriado', '#1d4f91', '#dce9fa'],
-  VAC: ['V', 'Vacaciones', '#5b2c83', '#eadcf6'], PCG: ['P', 'Permiso con goce', '#5b2c83', '#eadcf6'], PSG: ['S', 'Permiso sin goce', '#8a4b00', '#fde7cc'], INC: ['I', 'Incapacidad', '#8a6100', '#fff3cd']
+  LAB: ['TR', 'Trabajado', '#1b6b3a', '#d6f0e0'], DES: ['DS', 'Descanso semanal', '#2f5d62', '#d4ecee'], DAD: ['DA', 'Descanso adicional autorizado', '#2f5d62', '#c3e3e6'], FER: ['FE', 'Feriado', '#1d4f91', '#dce9fa'],
+  SIN: ['SI', 'Sin asignación de trabajo', '#555', '#eceef2'], LIB: ['L', 'Día libre', '#555', '#e6e6e6'], AUS: ['AI', 'Ausencia injustificada', '#a31616', '#fde8e8'],
+  VAC: ['VA', 'Vacaciones', '#5b2c83', '#eadcf6'], PCG: ['PCG', 'Permiso con goce', '#5b2c83', '#eadcf6'], PSG: ['LSS', 'Libre solicitado sin goce', '#8a4b00', '#fde7cc'], INC: ['INC', 'Incapacidad', '#8a6100', '#fff3cd']
 };
 function rh2c(n) { return Math.round(n * 100) / 100; }
 /* Pago por período: quincenal = salario mensual ÷ 2; semanal y mensual = el salario tal cual */
@@ -6610,14 +6614,14 @@ function rhAsiDia(c, f, hoy) {
 }
 
 function rhAsiResumen(c, dias, hoy) {
-  const r = { LAB: 0, AUS: 0, LIB: 0, FER: 0, VAC: 0, PCG: 0, PSG: 0, INC: 0, esperados: 0 };
+  const r = { LAB: 0, DES: 0, DAD: 0, SIN: 0, AUS: 0, LIB: 0, FER: 0, VAC: 0, PCG: 0, PSG: 0, INC: 0, esperados: 0 };
   dias.forEach(f => {
     const d = rhAsiDia(c, f, hoy);
     if (r[d.e] !== undefined) r[d.e]++;
     if (d.esperado && d.e !== 'LIB' && d.e !== 'NA') r.esperados++;
   });
   r.descuento = r.AUS + r.PSG;
-  r.pagables = r.LAB + r.FER + r.VAC + r.PCG;
+  r.pagables = r.LAB + r.FER + r.VAC + r.PCG + r.DES + r.DAD + r.SIN;
   const base = rhPagoPeriodo(c);
   r.sugerido = c.salario && r.esperados > 0 ? Math.max(0, rh2c(base - base / r.esperados * r.descuento)) : base;
   return r;
@@ -6642,10 +6646,10 @@ function rhPintarAsi(ini, fin) {
     const r = rhAsiResumen(c, dias, hoy);
     h += '<tr><td style="white-space:nowrap"><b>' + esc(c.nombre) + '</b></td>' + dias.map(f => {
       const d = rhAsiDia(c, f, hoy), st = rhAsiEst[d.e];
-      if (d.e === 'NA' || d.e === 'NL' || d.e === 'FUT') return '<td style="text-align:center;color:#bbb;padding:3px">' + (d.e === 'NA' ? '' : (d.e === 'NL' ? '·' : '')) + (adm && d.e !== 'NA' ? '<span class="asiCel" style="cursor:pointer;display:inline-block;min-width:26px" onclick="rhAsiMarcar(\'' + escJs(c.id) + '\',\'' + f + '\')">&nbsp;</span>' : '') + '</td>';
+      if (d.e === 'NA' || d.e === 'NL' || d.e === 'FUT') return '<td style="text-align:center;color:#bbb;padding:3px">' + (d.e === 'NA' ? '' : (d.e === 'NL' ? '·' : '')) + (adm && d.e !== 'NA' ? '<span class="asiCel" style="cursor:pointer;display:inline-block;min-width:30px" onclick="rhAsiMarcar(\'' + escJs(c.id) + '\',\'' + f + '\')">&nbsp;</span>' : '') + '</td>';
       return '<td style="text-align:center;padding:3px"><span class="asiCel" title="' + esc(st[1] + (d.def ? ' (por defecto)' : '') + (d.auto ? ' · solicitud aprobada' : '') + (d.obs ? ' · ' + d.obs : '')) + '"' +
         (adm && !d.auto ? ' onclick="rhAsiMarcar(\'' + escJs(c.id) + '\',\'' + f + '\')"' : '') +
-        ' style="display:inline-block;min-width:26px;padding:3px 0;border-radius:5px;font-weight:700;font-size:12px;color:' + st[2] + ';background:' + st[3] + ';opacity:' + (d.def ? '.55' : '1') + ';' + (adm && !d.auto ? 'cursor:pointer' : '') + '">' + st[0] + '</span></td>';
+        ' style="display:inline-block;min-width:30px;padding:3px 0;border-radius:5px;font-weight:700;font-size:12px;color:' + st[2] + ';background:' + st[3] + ';opacity:' + (d.def ? '.55' : '1') + ';' + (adm && !d.auto ? 'cursor:pointer' : '') + '">' + st[0] + '</span></td>';
     }).join('') +
     '<td style="text-align:center"><b>' + r.LAB + '</b></td><td style="text-align:center">' + r.pagables + '</td>' +
     '<td style="text-align:center">' + (r.descuento ? '<b style="color:#a31616">' + r.descuento + '</b>' : '—') + '</td>' +
@@ -6667,12 +6671,12 @@ function rhAsiMarcar(idColab, f) {
   rhModal('<h3>' + esc(c.nombre) + '</h3>' +
     '<div style="display:flex;gap:10px;align-items:end;margin-bottom:8px"><div class="field" style="flex:1;margin:0"><label>Del día</label><input type="date" id="raD1" value="' + f + '"></div><div class="field" style="flex:1;margin:0"><label>Al día</label><input type="date" id="raD2" value="' + f + '"></div></div>' +
     '<div style="font-size:12px;color:#667;margin-bottom:8px">Para varios días seguidos, cambia «Al día». Solo se marcan los días hábiles (y los que no estén ya cubiertos por un permiso aprobado).</div>' +
-    '<div style="font-size:12px;font-weight:700;margin:6px 0 4px">Asistencia</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">' + ['LAB', 'AUS', 'LIB', 'FER'].map(btn).join('') +
+    '<div style="font-size:12px;font-weight:700;margin:6px 0 4px">Asistencia <span style="font-weight:400;color:#667">(el descanso adicional y la ausencia piden la causa real)</span></div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">' + ['LAB', 'DES', 'DAD', 'FER', 'SIN', 'LIB', 'AUS'].map(btn).join('') +
     (act && !act.auto ? '<button class="btn secondary" style="padding:6px 10px" onclick="rhAsiAplicar(\'\')">↩ Quitar marca</button>' : '') + '</div>' +
     '<div style="font-size:12px;font-weight:700;margin:6px 0 4px">Vacaciones, permisos e incapacidad <span style="font-weight:400;color:#667">(quedan aprobados; las vacaciones descuentan del saldo)</span></div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">' + ['VAC', 'PCG', 'PSG', 'INC'].map(btn).join('') + '</div>' +
     '<div class="field"><label>Nota / motivo (obligatorio en permisos e incapacidad)</label><input id="raObs" maxlength="120" autocomplete="off" value="' + esc(act ? act.obs || '' : '') + '"></div>' +
     '<label style="font-size:13px;display:flex;gap:6px;align-items:center;margin:6px 0"><input type="checkbox" id="raTodos"> Aplicar a todos los de esta lista (solo asistencia; ej. feriado)</label>' +
-    '<div style="font-size:12px;color:#777">Día libre = no se esperaba que trabajara (no se descuenta). Feriado = se paga aunque no se labore. Permiso sin goce = se descuenta el día.</div>' +
+    '<div style="font-size:12px;color:#777">Un día sin orden de trabajo <b>no</b> es ausencia: márquelo según la causa real (descanso, sin asignación, permiso…). Descansos, feriados, vacaciones y sin asignación se pagan; el permiso sin goce (LSS) y la ausencia injustificada (AI) se descuentan.</div>' +
     '<div style="text-align:right;margin-top:12px"><button class="btn secondary" onclick="rhCerrar()">Cancelar</button></div>');
 }
 
@@ -6684,6 +6688,7 @@ async function rhAsiAplicar(estado) {
   const rango = []; for (let t = rhMsC(d1); t <= rhMsC(d2); t += 86400000) rango.push(rhIso(t));
   if (rango.length > 120) return toast('El rango es muy largo (máximo 120 días).');
   const sol = ['VAC', 'PCG', 'PSG', 'INC'].indexOf(estado) >= 0;
+  if ((estado === 'AUS' || estado === 'DAD') && obs.length < 3) return toast('Escribe la causa real en la nota: no se descuenta ni se autoriza un día sin explicación.');
   try {
     if (sol) {
       if (estado !== 'VAC' && !obs) return toast('Escribe el motivo del permiso o la incapacidad.');
@@ -6710,6 +6715,227 @@ function rhAsiPago(id, ini, fin) {
   const dias = []; for (let t = rhMsC(ini); t <= rhMsC(fin); t += 86400000) dias.push(rhIso(t));
   const r = rhAsiResumen(c, dias, rhAsiData.hoy);
   rhNuevoPago(id, ini.slice(0, 7) + ' ' + ini.slice(8) + '-' + fin.slice(8), r.sugerido, r.LAB + ' días laborados' + (r.descuento ? ', ' + r.descuento + ' a descontar' : ''));
+}
+
+/* ---------- Planilla por días: salario mensual ÷ 30 × días remunerables ---------- */
+
+let rhPlaD = '', rhPlaH = '', rhPlaData = null, rhPlaCfg = null;
+const RH_DOW = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const rhM2 = n => '₡' + (+n || 0).toLocaleString('es-CR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const rhPct = n => (+n || 0).toLocaleString('es-CR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%';
+function rhEstBadge(e) {
+  const st = rhAsiEst[e] || (e === 'FUT' ? ['·', 'Aún no ocurre', '#999', '#f1f1f1'] : [e, e, '#444', '#eee']);
+  return '<span style="display:inline-block;min-width:30px;text-align:center;padding:2px 5px;border-radius:5px;font-weight:700;font-size:12px;color:' + st[2] + ';background:' + st[3] + '" title="' + esc(st[1]) + '">' + esc(st[0]) + '</span> <span style="font-size:12px">' + esc(st[1]) + '</span>';
+}
+
+async function rhRenderPla() {
+  if (!rhPlaD) { const q = rhPeriodoDe('Quincenal', rhDatos.hoy); rhPlaD = q[0]; rhPlaH = q[1]; }
+  const rq = (k, t) => '<button class="btn secondary" style="padding:5px 9px;font-size:12px" onclick="rhPlaRapido(\'' + k + '\')">' + t + '</button>';
+  $('rhPPla').innerHTML = '<div class="toolbar" style="flex-wrap:wrap;gap:10px;align-items:end">' +
+    '<div class="field" style="margin:0"><label>Desde</label><input type="date" id="rplD" value="' + esc(rhPlaD) + '"></div>' +
+    '<div class="field" style="margin:0"><label>Hasta</label><input type="date" id="rplH" value="' + esc(rhPlaH) + '"></div>' +
+    '<button class="btn primary" onclick="rhPlaCalcular()">Calcular</button>' +
+    '<div style="display:flex;gap:4px;flex-wrap:wrap">' + rq('q', 'Quincena actual') + rq('qa', 'Quincena anterior') + rq('m', 'Mes actual') + rq('ma', 'Mes anterior') + '</div>' +
+    '<span style="flex:1"></span><button class="btn secondary" onclick="rhPlaConfig()">⚙️ Tasas, feriados y reglas</button></div>' +
+    '<div id="rhPlaCuerpo"><div class="loading">Calculando...</div></div>';
+  rhPlaCalcular();
+}
+
+function rhPlaRapido(k) {
+  const hoy = rhDatos.hoy, q = rhPeriodoDe('Quincenal', hoy), m = rhPeriodoDe('Mensual', hoy);
+  let r;
+  if (k === 'q') r = q;
+  else if (k === 'qa') r = rhPeriodoDe('Quincenal', rhIso(rhMsC(q[0]) - 86400000));
+  else if (k === 'm') r = m;
+  else r = rhPeriodoDe('Mensual', rhIso(rhMsC(m[0]) - 86400000));
+  rhPlaD = r[0]; rhPlaH = r[1]; rhRenderPla();
+}
+
+async function rhPlaCalcular() {
+  const d = $('rplD') ? $('rplD').value : rhPlaD, h = $('rplH') ? $('rplH').value : rhPlaH;
+  if (!d || !h || h < d) { toast('Revisa las fechas del período.'); return; }
+  rhPlaD = d; rhPlaH = h;
+  $('rhPlaCuerpo').innerHTML = '<div class="loading">Calculando...</div>';
+  try { rhPlaData = await api('calcularPlanillaDiasRhWeb', d, h, ''); }
+  catch (e) { $('rhPlaCuerpo').innerHTML = ''; mostrarError(e, 'No se pudo calcular la planilla.'); return; }
+  rhPlaPintar();
+}
+
+function rhPlaPintar() {
+  const D = rhPlaData, F = D.filas;
+  if (!F.length) { $('rhPlaCuerpo').innerHTML = '<div class="empty">No hay colaboradores activos en este período.</div>'; return; }
+  let h = '<div style="font-size:12px;color:#667;margin:4px 0 8px">Salario diario = salario mensual ÷ 30. Se paga cada día remunerado: trabajado (<b>TR</b>), descanso semanal (<b>DS</b>), descanso adicional (<b>DA</b>), feriado (<b>FE</b>), vacaciones (<b>VA</b>), permiso con goce y sin asignación de trabajo (<b>SI</b>). No se paga el permiso sin goce (<b>LSS</b>) ni la ausencia injustificada (<b>AI</b>). Un día sin marca no se descuenta: cuenta como laborado.</div>' +
+    '<div class="panel"><div class="tableWrap"><table class="table tblRh"><thead><tr><th>Colaborador</th><th style="text-align:right">Salario mensual</th>' +
+    '<th title="Trabajado">TR</th><th title="Descanso semanal y adicional, y días libres">DS/DA</th><th title="Feriado">FE</th><th title="Vacaciones">VA</th><th title="Incapacidad">INC</th><th title="Sin asignación de trabajo y permiso con goce">SI/PCG</th><th title="Permiso sin goce y ausencia injustificada">LSS/AI</th>' +
+    '<th style="text-align:right">Días pagados</th><th style="text-align:right">Bruto</th><th style="text-align:right">Deducciones</th><th style="text-align:right">Neto</th><th></th></tr></thead><tbody>';
+  F.forEach((f, i) => {
+    const c = f.cuenta, n = k => c[k] || 0;
+    const g = f.guardada ? (Math.abs(f.guardada.neto - f.neto) > 0.005 ? '<div style="font-size:10.5px;color:#b8860b" title="Cambió después de guardarlo el ' + esc(f.guardada.creado) + '. Vuelve a guardarlo para actualizar el respaldo.">⚠ cambió desde que se guardó</div>' : '<div style="font-size:10.5px;color:#1b6b3a" title="Guardado el ' + esc(f.guardada.creado) + ' por ' + esc(f.guardada.por) + '">✔ guardado</div>') : '';
+    const aviso = f.avisos.length ? ' <span title="' + esc(f.avisos.join('\n')) + '" style="cursor:help">⚠️</span>' : '';
+    h += '<tr><td style="white-space:nowrap"><b>' + esc(f.nombre) + '</b>' + aviso + '<div style="font-size:11px;color:#777">' + (f.desde > D.desde ? 'Ingresó el ' + esc(rhFecha(f.ingreso)) : esc(f.puesto || '')) + '</div></td>' +
+      '<td style="text-align:right">' + (f.salario ? rhM2(f.salario) : '—') + '</td>';
+    if (!f.calculable) { h += '<td colspan="7" style="color:#a31616;font-size:12px">' + esc(f.avisos[0] || 'No calculable') + '</td><td></td><td></td><td></td><td></td><td></td></tr>'; return; }
+    h += '<td style="text-align:center">' + n('LAB') + '</td><td style="text-align:center">' + (n('DES') + n('DAD') + n('LIB')) + '</td><td style="text-align:center">' + n('FER') + '</td><td style="text-align:center">' + n('VAC') + '</td>' +
+      '<td style="text-align:center">' + (n('INC') || '') + '</td><td style="text-align:center">' + (n('SIN') + n('PCG') || '') + '</td><td style="text-align:center">' + ((n('PSG') + n('AUS')) ? '<b style="color:#a31616">' + (n('PSG') + n('AUS')) + '</b>' : '') + '</td>' +
+      '<td style="text-align:right"><b>' + fmtN(f.remunerables + f.extraFeriado) + '</b>' + (f.extraFeriado ? '<div style="font-size:10.5px;color:#777">incluye ' + f.extraFeriado + ' por feriado laborado</div>' : '') + '</td>' +
+      '<td style="text-align:right">' + rhM2(f.bruto) + '</td><td style="text-align:right">' + rhM2(f.totalDeducciones) + '</td><td style="text-align:right"><b>' + rhM2(f.neto) + '</b>' + g + '</td>' +
+      '<td style="white-space:nowrap"><button class="btnMini" onclick="rhPlaDetalle(' + i + ')">🔍 Detalle</button> <button class="btnMini" onclick="rhPlaComprobante(' + i + ')">📄</button> <button class="btnMini" title="Registrar el pago con estos montos" onclick="rhPlaPagar(' + i + ')">💰</button></td></tr>';
+  });
+  const T = D.totales;
+  h += '<tr style="font-weight:700;background:#f4f5f7"><td>Total</td><td></td><td colspan="7"></td><td></td><td style="text-align:right">' + rhM2(T.bruto) + '</td><td style="text-align:right">' + rhM2(T.deducciones) + '</td><td style="text-align:right">' + rhM2(T.neto) + '</td><td></td></tr>' +
+    '</tbody></table></div></div>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0"><button class="btn primary" onclick="rhPlaGuardar()">💾 Guardar este cálculo</button><button class="btn secondary" onclick="rhPlaExcel()">📊 Exportar Excel</button></div>' +
+    '<div style="font-size:12px;color:#667">Cargas patronales del período (informativo, no se descuentan al colaborador): <b>' + rhM2(T.patronal) + '</b>. Tasas del trabajador usadas: ' +
+    D.tasas.filter(t => t.clave.indexOf('obr_') === 0).map(t => esc(t.nombre.replace(/^Trabajador · /, '')) + ' ' + rhPct(t.valor)).join(' · ') + (D.tasas.some(t => t.desde) ? ' <i>(vigentes desde ' + esc(rhFecha(D.tasas.map(t => t.desde).filter(Boolean).sort().pop())) + ')</i>' : '') + '.</div>';
+  $('rhPlaCuerpo').innerHTML = h;
+}
+
+async function rhPlaGuardar() {
+  try {
+    const r = await api('guardarPlanillaDiasRhWeb', rhPlaD, rhPlaH, '');
+    toast('Cálculo guardado (' + r.guardados + ' colaborador' + (r.guardados === 1 ? '' : 'es') + ').');
+    rhPlaCalcular();
+  } catch (e) { mostrarError(e, 'No se pudo guardar el cálculo.'); }
+}
+
+function rhPlaPagar(i) {
+  const f = rhPlaData.filas[i];
+  rhNuevoPago(f.id, rhPlaD.slice(0, 7) + ' ' + rhPlaD.slice(8) + '-' + rhPlaH.slice(8), f.bruto, f.remunerables + (f.extraFeriado ? ' + ' + f.extraFeriado : '') + ' días pagados');
+  if ($('rpDed')) { $('rpDed').value = f.totalDeducciones; rhNeto(); }
+}
+
+/* Auditoría: cómo se obtuvo cada resultado, día por día */
+function rhPlaDetalle(i) {
+  const f = rhPlaData.filas[i];
+  const fila = d => {
+    const pag = d.peso === 0 ? 'No suma (día 31)' : (d.fr === 1 ? (d.peso > 1 ? '✔ ×' + d.peso : '✔') : (d.fr === 0 ? '✖ no se paga' : (d.fr * 100) + '%')) + (d.extra ? ' + 1 por feriado laborado' : '');
+    return '<tr><td style="white-space:nowrap">' + esc(rhFecha(d.f)) + ' <span style="color:#888;font-size:11px">' + RH_DOW[d.wd].slice(0, 3) + '</span></td><td>' + rhEstBadge(d.e) + '</td><td style="font-size:12px">' + esc(d.fuente) + (d.fer ? ' · ' + esc(d.fer) : '') + (d.obs ? '<div style="color:#667">' + esc(d.obs) + '</div>' : '') + '</td><td style="font-size:12px;white-space:nowrap">' + pag + '</td></tr>';
+  };
+  rhModal('<h3>' + esc(f.nombre) + ' · ' + esc(rhFecha(f.desde)) + ' al ' + esc(rhFecha(f.hasta)) + '</h3>' +
+    '<div style="font-size:13px;background:#f6f7f9;border-radius:8px;padding:10px;margin-bottom:10px;line-height:1.7">' +
+    'Salario diario = ' + rhM2(f.salario) + ' ÷ 30 = <b>' + rhM2(f.diario) + '</b> <span style="color:#777">(sin redondear mientras se calcula)</span><br>' +
+    'Días pagados = <b>' + fmtN(f.remunerables) + '</b>' + (f.extraFeriado ? ' + ' + f.extraFeriado + ' por feriado laborado' : '') + '<br>' +
+    'Salario bruto = ' + rhM2(f.diario) + ' × ' + fmtN(f.remunerables + f.extraFeriado) + ' = <b>' + rhM2(f.bruto) + '</b><br>' +
+    (f.deducciones.map(d => esc(d.nombre) + ' ' + rhPct(d.pct) + ' × ' + rhM2(f.bruto) + ' = ' + rhM2(d.monto)).join('<br>')) + '<br>' +
+    'Total deducciones = <b>' + rhM2(f.totalDeducciones) + '</b> · Salario neto = ' + rhM2(f.bruto) + ' − ' + rhM2(f.totalDeducciones) + ' = <b style="color:#1b6b3a">' + rhM2(f.neto) + '</b>' +
+    (f.avisos.length ? '<div style="color:#8a6100;font-size:12px;margin-top:4px">⚠️ ' + f.avisos.map(esc).join('<br>⚠️ ') + '</div>' : '') + '</div>' +
+    '<div class="tableWrap" style="max-height:340px;overflow:auto"><table class="table" style="min-width:0"><thead><tr><th>Fecha</th><th>Estado</th><th>Origen</th><th>Se paga</th></tr></thead><tbody>' + f.dias.map(fila).join('') + '</tbody></table></div>' +
+    '<div style="font-size:12px;color:#667;margin-top:8px">Cargas patronales sobre este pago (informativo): <b>' + rhM2(f.totalPatronal) + '</b> — ' + f.patronal.map(d => esc(d.nombre.replace(/\(.*\)/, '').trim()) + ' ' + rhPct(d.pct)).join(', ') + '.</div>' +
+    '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn secondary" onclick="rhPlaComprobante(' + i + ')">📄 Comprobante</button><button class="btn secondary" onclick="rhCerrar()">Cerrar</button></div>');
+  $('rhModal').style.maxWidth = '760px';
+}
+
+async function rhPlaComprobante(i) {
+  const f = rhPlaData.filas[i];
+  if (!f.calculable) { toast('Este colaborador no es calculable.'); return; }
+  try {
+    await cargarLib('jspdf', URL_JSPDF);
+    const d = new window.jspdf.jsPDF({ unit: 'mm', format: 'letter' }), M = 20, W = 216 - 2 * M, L = empresaLineas(), mp = n => rhM2(n).replace('₡', 'CRC ');
+    let y = 16;
+    try { d.addImage(CT_LOGO, 'PNG', M, y - 2, 34, 34 * CT_LOGO_H / CT_LOGO_W); } catch (e) { }
+    d.setFont('helvetica', 'bold'); d.setFontSize(12); d.text(String(L[0] || ''), M + 40, y + 4);
+    d.setFont('helvetica', 'normal'); d.setFontSize(8.5); d.setTextColor(90);
+    [L[1], L[2]].filter(Boolean).forEach((t, k) => d.text(String(t), M + 40, y + 9 + k * 4.2));
+    d.setTextColor(0); y += 30;
+    d.setDrawColor(163, 22, 22); d.setLineWidth(0.6); d.line(M, y, 216 - M, y); y += 8;
+    d.setFont('helvetica', 'bold'); d.setFontSize(14); d.text('COMPROBANTE DE PAGO DE SALARIO', 108, y, { align: 'center' }); y += 6;
+    d.setFont('helvetica', 'normal'); d.setFontSize(10); d.text('Período del ' + rhFecha(f.desde) + ' al ' + rhFecha(f.hasta), 108, y, { align: 'center' }); y += 9;
+    const kv = (a, b) => { d.setFont('helvetica', 'bold'); d.setFontSize(10); d.text(a, M, y); d.setFont('helvetica', 'normal'); d.text(String(b || '—'), M + 42, y); y += 5.5; };
+    kv('Colaborador:', f.nombre); kv('Cédula:', f.cedula); kv('Puesto:', f.puesto); kv('Fecha de ingreso:', f.ingreso ? rhFecha(f.ingreso) : ''); kv('Salario mensual:', mp(f.salario)); y += 3;
+    const fila = (a, b, neg, bold) => { d.setFont('helvetica', bold ? 'bold' : 'normal'); d.setFontSize(10); d.text(a, M + 2, y); d.text(b, 216 - M - 2, y, { align: 'right' }); y += 5.6; };
+    const caja = (t) => { d.setFillColor(163, 22, 22); d.rect(M, y, W, 6.2, 'F'); d.setTextColor(255); d.setFont('helvetica', 'bold'); d.setFontSize(9.5); d.text(t, M + 2, y + 4.4); d.setTextColor(0); y += 9.4; };
+    const c = f.cuenta, n = k => c[k] || 0;
+    caja('DÍAS DEL PERÍODO');
+    [['Días trabajados (TR)', n('LAB')], ['Descansos semanales y adicionales (DS/DA)', n('DES') + n('DAD') + n('LIB')], ['Feriados (FE)', n('FER')], ['Vacaciones (VA)', n('VAC')], ['Incapacidad (INC)', n('INC')], ['Sin asignación de trabajo y permiso con goce', n('SIN') + n('PCG')], ['Permiso sin goce / ausencia injustificada (no pagados)', n('PSG') + n('AUS')]]
+      .filter(x => x[1]).forEach(x => fila(x[0], String(x[1])));
+    fila('Días pagados', fmtN(f.remunerables + f.extraFeriado), false, true); y += 3;
+    caja('CÁLCULO');
+    fila('Salario diario (salario mensual ÷ 30)', mp(f.diario));
+    fila('Salario bruto (' + fmtN(f.remunerables + f.extraFeriado) + ' días)', mp(f.bruto), false, true);
+    f.deducciones.forEach(x => fila('(-) ' + x.nombre + ' ' + rhPct(x.pct), mp(x.monto)));
+    fila('Total deducciones', mp(f.totalDeducciones), false, true); y += 1;
+    d.setDrawColor(163, 22, 22); d.line(M, y - 3, 216 - M, y - 3);
+    d.setFontSize(12); fila('SALARIO NETO A PAGAR', mp(f.neto), false, true); y += 14;
+    d.setFont('helvetica', 'normal'); d.setFontSize(10);
+    d.setDrawColor(60); d.setLineWidth(0.3); d.line(M, y, M + 70, y); d.line(216 - M - 70, y, 216 - M, y); y += 4.5;
+    d.setFontSize(9); d.text('Recibí conforme (firma del colaborador)', M, y); d.text('Cédula y fecha', 216 - M - 70, y);
+    d.setFontSize(7.5); d.setTextColor(120);
+    d.text('Cálculo: salario mensual ÷ 30 × días pagados. Deducciones con las tasas vigentes en la fecha final del período. Generado el ' + new Date().toLocaleDateString('es-CR') + '.', 108, 270, { align: 'center', maxWidth: W });
+    pmBajar(d.output('blob'), 'Comprobante_' + f.nombre.replace(/[^\w]+/g, '_') + '_' + f.hasta + '.pdf');
+  } catch (e) { mostrarError(e, 'No se pudo generar el comprobante.'); }
+}
+
+async function rhPlaExcel() {
+  const D = rhPlaData; if (!D) return;
+  try {
+    await cargarLib('xlsx', SEG_URL_XLSX);
+    const ok = D.filas.filter(f => f.calculable);
+    const dedNom = D.tasas.filter(t => t.clave.indexOf('obr_') === 0);
+    const enc = ['Colaborador', 'Cédula', 'Salario mensual', 'TR', 'DS/DA', 'FE', 'VA', 'INC', 'SI/PCG', 'LSS/AI', 'Días pagados', 'Salario bruto'].concat(dedNom.map(t => t.nombre.replace(/^Trabajador · /, '') + ' ' + rhPct(t.valor)), ['Total deducciones', 'Salario neto', 'Cargas patronales']);
+    const filas = [enc].concat(ok.map(f => { const c = f.cuenta, n = k => c[k] || 0; return [f.nombre, f.cedula, f.salario, n('LAB'), n('DES') + n('DAD') + n('LIB'), n('FER'), n('VAC'), n('INC'), n('SIN') + n('PCG'), n('PSG') + n('AUS'), f.remunerables + f.extraFeriado, f.bruto]
+      .concat(f.deducciones.map(x => x.monto), [f.totalDeducciones, f.neto, f.totalPatronal]); }));
+    filas.push(['TOTAL', '', '', '', '', '', '', '', '', '', '', D.totales.bruto].concat(dedNom.map((t, k) => Math.round(ok.reduce((a, f) => a + f.deducciones[k].monto, 0) * 100) / 100), [D.totales.deducciones, D.totales.neto, D.totales.patronal]));
+    const ws = XLSX.utils.aoa_to_sheet(filas); ws['!cols'] = enc.map((h, i) => ({ wch: i === 0 ? 30 : i === 1 ? 14 : 15 }));
+    const det = [['Colaborador', 'Fecha', 'Día', 'Estado', 'Origen', 'Detalle', 'Fracción pagada', 'Valor del día']];
+    ok.forEach(f => f.dias.forEach(d => det.push([f.nombre, d.f, RH_DOW[d.wd], (rhAsiEst[d.e] || ['', d.e])[1], d.fuente, (d.fer ? d.fer + ' ' : '') + d.obs, d.peso === 0 ? 0 : d.fr * d.peso, Math.round(f.diario * d.peso * d.fr * 100) / 100 + (d.extra ? Math.round(f.diario * 100) / 100 : 0)])));
+    const wd = XLSX.utils.aoa_to_sheet(det); wd['!cols'] = [30, 12, 12, 28, 34, 34, 14, 14].map(w => ({ wch: w }));
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Planilla'); XLSX.utils.book_append_sheet(wb, wd, 'Detalle diario');
+    await xlsxMarca(wb, 'Planilla_' + D.desde + '_al_' + D.hasta + '.xlsx', 'Planilla por días · ' + rhFecha(D.desde) + ' al ' + rhFecha(D.hasta));
+  } catch (e) { mostrarError(e, 'No se pudo generar el Excel.'); }
+}
+
+/* ----- Tasas por vigencia, feriados y reglas ----- */
+async function rhPlaConfig(tab) {
+  try { rhPlaCfg = await api('obtenerConfigPlanillaRhWeb'); } catch (e) { mostrarError(e, 'No se pudo cargar la configuración.'); return; }
+  rhPlaCfgTab(tab || 'tasas');
+}
+function rhPlaCfgTab(k) {
+  const C = rhPlaCfg;
+  const tb = (id, t) => '<button class="btn ' + (id === k ? 'primary' : 'secondary') + '" onclick="rhPlaCfgTab(\'' + id + '\')">' + t + '</button>';
+  let h = '<h3>⚙️ Planilla por días</h3><div style="display:flex;gap:6px;margin-bottom:10px">' + tb('tasas', 'Tasas por vigencia') + tb('reglas', 'Reglas') + tb('feriados', 'Feriados') + '</div>';
+  if (k === 'tasas') {
+    const base = C.vigencias.length ? Object.assign({}, ...C.tasasBase.map(t => ({ [t.clave]: t.valor })), C.vigencias[0].tasas) : Object.assign({}, ...C.tasasBase.map(t => ({ [t.clave]: t.valor })));
+    h += '<div style="font-size:12px;color:#667;margin-bottom:8px">Cada cambio de porcentajes rige <b>desde una fecha</b>; los períodos anteriores siguen usando lo que regía entonces. Los períodos anteriores a la primera fecha usan las tasas base. Confírmelas con las tasas oficiales de la CCSS antes de usarlas.</div>' +
+      (C.vigencias.length ? '<div style="margin-bottom:10px;font-size:13px"><b>Vigencias guardadas:</b> ' + C.vigencias.map(v => '<span style="display:inline-block;border:1px solid #ccd;border-radius:6px;padding:2px 8px;margin:2px">desde ' + esc(rhFecha(v.desde)) + ' <a href="#" style="color:#a31616;text-decoration:none" title="Eliminar esta vigencia" onclick="rhPlaTasaEliminar(\'' + v.desde + '\');return false">🗑</a></span>').join('') + '</div>' : '<div style="font-size:13px;margin-bottom:8px;color:#777">Aún no hay vigencias: se usan las tasas base.</div>') +
+      '<div class="field" style="max-width:220px"><label>Nueva vigencia: rige desde</label><input type="date" id="rtvDesde" value="' + esc(rhDatos.hoy) + '"></div>' +
+      '<div class="tableWrap" style="max-height:280px;overflow:auto"><table class="table" style="min-width:0"><thead><tr><th class="left">Concepto</th><th style="width:110px">%</th></tr></thead><tbody>' +
+      C.tasasBase.slice().sort((x, y) => (y.clave.indexOf('obr_') === 0) - (x.clave.indexOf('obr_') === 0)).map(t => '<tr><td class="left" style="font-size:13px;text-align:left">' + esc(t.nombre) + '</td><td><input type="number" step="0.01" min="0" max="100" data-k="' + esc(t.clave) + '" class="rtvIn" value="' + base[t.clave] + '" style="width:90px"></td></tr>').join('') + '</tbody></table></div>' +
+      '<div style="text-align:right;margin-top:10px"><button class="btn primary" onclick="rhPlaTasaGuardar()">Guardar vigencia</button></div>';
+  } else if (k === 'reglas') {
+    h += '<div class="field"><label>Incapacidad: % del salario del día que paga la empresa</label><input type="number" id="rprInc" min="0" max="100" step="1" value="' + C.params.incPct + '" style="max-width:120px"></div>' +
+      '<div style="font-size:12px;color:#667;margin:-4px 0 10px">En 0 (lo prudente), el día de incapacidad no se paga en esta planilla y usted registra el subsidio aparte. Ajústelo según lo que corresponda a su caso con la CCSS/INS.</div>' +
+      '<label class="chkInline" style="margin:6px 0"><input type="checkbox" id="rprFer"' + (C.params.ferAdic ? ' checked' : '') + '> <span>Si el colaborador <b>trabaja</b> un feriado de pago obligatorio, sumar <b>un día adicional</b> (el feriado no trabajado ya va incluido en el salario mensual y no se duplica).</span></label>' +
+      '<div style="text-align:right;margin-top:10px"><button class="btn primary" onclick="rhPlaReglasGuardar()">Guardar reglas</button></div>';
+  } else {
+    h += '<div style="font-size:12px;color:#667;margin-bottom:8px">Los feriados se pagan al salario mensual sin duplicarse. Los sugeridos se basan en el calendario habitual; <b>confírmelos con el calendario oficial del MTSS</b> (pueden cambiar por ley).</div>' +
+      '<div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin-bottom:10px"><div class="field" style="margin:0"><label>Fecha</label><input type="date" id="rfFecha"></div><div class="field" style="margin:0;flex:1;min-width:160px"><label>Nombre</label><input id="rfNom" maxlength="80"></div>' +
+      '<div class="field" style="margin:0"><label>Pago</label><select id="rfPago"><option>Obligatorio</option><option>No obligatorio</option></select></div><button class="btn secondary" onclick="rhPlaFeriadoGuardar()">Agregar</button></div>' +
+      '<div style="display:flex;gap:8px;align-items:end;margin-bottom:10px"><div class="field" style="margin:0"><label>Cargar sugeridos del año</label><input type="number" id="rfAnio" value="' + rhDatos.hoy.slice(0, 4) + '" style="width:100px"></div><button class="btn secondary" onclick="rhPlaFeriadosSug()">Cargar</button></div>' +
+      '<div class="tableWrap" style="max-height:260px;overflow:auto"><table class="table" style="min-width:0"><thead><tr><th>Fecha</th><th class="left">Feriado</th><th>Pago</th><th></th></tr></thead><tbody>' +
+      (C.feriados.length ? C.feriados.map(f => '<tr><td style="white-space:nowrap">' + esc(rhFecha(f.fecha)) + ' <span style="color:#888;font-size:11px">' + RH_DOW[new Date(rhMsC(f.fecha)).getUTCDay()].slice(0, 3) + '</span></td><td style="text-align:left">' + esc(f.nombre) + '</td><td>' + esc(f.pago) + '</td><td><a href="#" style="color:#a31616;text-decoration:none" onclick="rhPlaFeriadoQuitar(\'' + f.fecha + '\');return false">🗑</a></td></tr>').join('') : '<tr><td colspan="4" style="color:#888">No hay feriados cargados. Use «Cargar sugeridos».</td></tr>') + '</tbody></table></div>';
+  }
+  h += '<div style="text-align:right;margin-top:12px"><button class="btn secondary" onclick="rhCerrar(); rhPlaCalcular()">Cerrar y recalcular</button></div>';
+  rhModal(h); $('rhModal').style.maxWidth = '720px';
+}
+async function rhPlaTasaGuardar() {
+  const t = {}; document.querySelectorAll('.rtvIn').forEach(x => { t[x.dataset.k] = x.value; });
+  try { await api('guardarTasasVigenciaRhWeb', $('rtvDesde').value, t); toast('Vigencia guardada.'); rhPlaConfig('tasas'); } catch (e) { mostrarError(e, 'No se pudo guardar.'); }
+}
+async function rhPlaTasaEliminar(d) {
+  if (!confirm('¿Eliminar las tasas que rigen desde ' + rhFecha(d) + '? Los períodos de esas fechas volverán a usar la vigencia anterior.')) return;
+  try { await api('eliminarTasasVigenciaRhWeb', d); rhPlaConfig('tasas'); } catch (e) { mostrarError(e, 'No se pudo eliminar.'); }
+}
+async function rhPlaReglasGuardar() {
+  try { await api('guardarParametrosPlanillaRhWeb', $('rprInc').value, $('rprFer').checked); toast('Reglas guardadas.'); rhPlaConfig('reglas'); } catch (e) { mostrarError(e, 'No se pudo guardar.'); }
+}
+async function rhPlaFeriadoGuardar() {
+  try { await api('guardarFeriadoRhWeb', $('rfFecha').value, $('rfNom').value, $('rfPago').value); rhPlaConfig('feriados'); } catch (e) { mostrarError(e, 'No se pudo guardar el feriado.'); }
+}
+async function rhPlaFeriadoQuitar(f) {
+  try { await api('eliminarFeriadoRhWeb', f); rhPlaConfig('feriados'); } catch (e) { mostrarError(e, 'No se pudo eliminar.'); }
+}
+async function rhPlaFeriadosSug() {
+  try { const r = await api('cargarFeriadosSugeridosRhWeb', $('rfAnio').value); toast(r.agregados ? r.agregados + ' feriado(s) agregado(s).' : 'Ya estaban todos cargados.'); rhPlaConfig('feriados'); } catch (e) { mostrarError(e, 'No se pudieron cargar.'); }
 }
 
 /* ---------- Mis vacaciones y permisos ---------- */
@@ -18982,6 +19208,6 @@ async function cpCompartir() {
   </div>
 </div>
 
-<div id="verSello" style="position:fixed;right:8px;bottom:4px;font:11px Arial;color:#8896a8;z-index:5;pointer-events:none">Versión estándar 237 · 21-dic 10:54</div>
+<div id="verSello" style="position:fixed;right:8px;bottom:4px;font:11px Arial;color:#8896a8;z-index:5;pointer-events:none">Versión estándar 238 · 30-dic 19:38</div>
 </body>
 </html>

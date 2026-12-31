@@ -11155,7 +11155,7 @@ function configurarConsecutivoCotWeb(token, ultimo) {
    ========================================================= */
 
 const RH = {
-  HOJAS: { COLAB: 'RH_COLABORADORES', SOL: 'RH_SOLICITUDES', PAG: 'RH_PAGOS', ASI: 'RH_ASISTENCIA', PAR: 'RH_PARAMETROS' },
+  HOJAS: { COLAB: 'RH_COLABORADORES', SOL: 'RH_SOLICITUDES', PAG: 'RH_PAGOS', ASI: 'RH_ASISTENCIA', PAR: 'RH_PARAMETROS', TV: 'RH_TASAS_VIGENCIA', FER: 'RH_FERIADOS', PLD: 'RH_PLANILLA_DIAS' },
   HEADERS: {
     COLAB: ['ID', 'Usuario', 'Nombre', 'Puesto', 'Fecha_Ingreso', 'Salario_Base', 'Periodicidad', 'Dias_Semana', 'Dias_Por_Periodo',
       'Dias_Tomados_Previos', 'Activo', 'Fecha_Salida', 'Obs', 'Creado', 'Actualizado',
@@ -11163,14 +11163,20 @@ const RH = {
     SOL: ['ID', 'ID_Colab', 'Tipo', 'Desde', 'Hasta', 'Dias', 'Motivo', 'Estado', 'Comentario_Admin', 'Resuelto_Por', 'Resuelto', 'Creado_Por', 'Creado'],
     PAG: ['ID', 'ID_Colab', 'Fecha', 'Periodo', 'Tipo', 'Bruto', 'Deducciones', 'Neto', 'Obs', 'Registrado_Por', 'Creado', 'Clave_Planilla', 'Envio_Banco', 'Detalle'],
     ASI: ['ID_Colab', 'Fecha', 'Estado', 'Obs', 'Registrado_Por', 'Actualizado'],
-    PAR: ['Clave', 'Valor', 'Actualizado']
+    PAR: ['Clave', 'Valor', 'Actualizado'],
+    TV: ['Clave', 'Valor', 'Vigente_Desde', 'Registrado_Por', 'Creado'],
+    FER: ['Fecha', 'Nombre', 'Pago', 'Creado'],
+    PLD: ['ID', 'Desde', 'Hasta', 'ID_Colab', 'Nombre', 'Salario', 'Dias_Remunerables', 'Bruto', 'Deducciones', 'Neto', 'Patronal', 'Detalle', 'Creado_Por', 'Creado']
   },
   TEXTO: {
     COLAB: ['ID', 'Usuario', 'Fecha_Ingreso', 'Fecha_Salida', 'Creado', 'Actualizado', 'Cedula', 'Fecha_Nacimiento', 'Telefono', 'Tel_Emergencia', 'IBAN'],
     SOL: ['ID', 'ID_Colab', 'Desde', 'Hasta', 'Resuelto', 'Creado'],
     PAG: ['ID', 'ID_Colab', 'Fecha', 'Periodo', 'Creado', 'Clave_Planilla'],
     ASI: ['ID_Colab', 'Fecha', 'Actualizado'],
-    PAR: ['Clave']
+    PAR: ['Clave'],
+    TV: ['Clave', 'Vigente_Desde', 'Creado'],
+    FER: ['Fecha', 'Creado'],
+    PLD: ['ID', 'Desde', 'Hasta', 'ID_Colab', 'Creado']
   },
   /* Cargas sociales de Costa Rica vigentes desde enero 2026 (porcentajes editables en la plataforma) */
   TASAS_DEF: [
@@ -11181,7 +11187,7 @@ const RH = {
     ['obr_sem', 'Trabajador · SEM', 5.5], ['obr_ivm', 'Trabajador · IVM', 4.33], ['obr_bp', 'Trabajador · Banco Popular', 1]
   ],
   /* Estados de asistencia que se marcan a mano (los de solicitudes aprobadas se ponen solos) */
-  ESTADOS_ASI: { LAB: 'Laborado', AUS: 'Ausencia', LIB: 'Día libre', FER: 'Feriado' },
+  ESTADOS_ASI: { LAB: 'Laborado', DES: 'Descanso semanal', DAD: 'Descanso adicional autorizado', FER: 'Feriado', SIN: 'Sin asignación de trabajo', LIB: 'Día libre', AUS: 'Ausencia injustificada' },
   TIPOS_SOL: { VAC: 'Vacaciones', PCG: 'Permiso con goce', PSG: 'Permiso sin goce', INC: 'Incapacidad' },
   /* Tipos de pago; los marcados "salarial" entran en la base del aguinaldo */
   TIPOS_PAGO: { SALARIO: 'Salario', EXTRAS: 'Horas extra', BONO: 'Comisión / bono salarial', VACPAG: 'Vacaciones pagadas', AGUINALDO: 'Aguinaldo',
@@ -11962,6 +11968,7 @@ function marcarAsistenciaRhWeb(token, idColab, fechas, estado, obs) {
   const ses = requerirSesion_(token, 'admin');
   estado = txt_(estado);
   if (estado && !RH.ESTADOS_ASI[estado]) throw new Error('Estado de asistencia no válido.');
+  if ((estado === 'AUS' || estado === 'DAD') && txt_(obs).length < 3) throw new Error('Escribe la causa real (' + RH.ESTADOS_ASI[estado].toLowerCase() + '): no se descuenta ni se autoriza un día sin explicación.');
   const lista = (Array.isArray(fechas) ? fechas : [fechas]).map(segFecha_).filter(Boolean);
   if (!lista.length) throw new Error('Indica la fecha.');
   if (lista.length > 40) throw new Error('Máximo 40 días por vez.');
@@ -11980,6 +11987,7 @@ function marcarAsistenciaRhWeb(token, idColab, fechas, estado, obs) {
       if (fila < 0) appendPorEncabezados_(sh, o);
       else Object.keys(o).forEach(n => { if (t.idx[n] !== undefined) sh.getRange(fila + 1, t.idx[n] + 1).setValue(o[n]); });
     });
+    try { invLog_(ses, 'Asistencia', (estado ? RH.ESTADOS_ASI[estado] : 'Marca quitada') + ' · ' + lista.length + ' día(s) · ' + lista[0] + (lista.length > 1 ? ' …' : '') + (txt_(obs) ? ' · ' + txt_(obs) : ''), txt_(idColab)); } catch (e) { }
     return { ok: true };
   });
 }
@@ -12100,6 +12108,287 @@ function guardarTasasRhWeb(token, tasas) {
 function obtenerTasasRhWeb(token) { requerirSesion_(token, 'admin'); return { tasas: rhTasas_() }; }
 
 function rhSumTasas_(tasas, pref) { return rh2_(tasas.filter(t => t.clave.indexOf(pref) === 0).reduce((a, t) => a + t.valor, 0)); }
+
+/* =========================================================
+   PLANILLA POR DÍAS (salario mensual ÷ 30 × días remunerables)
+   Usa la asistencia diaria, las solicitudes aprobadas, los feriados y las tasas vigentes en la fecha del período.
+   ========================================================= */
+
+/* Domingo de Pascua (Jueves y Viernes Santo salen de aquí) */
+function rhPascua_(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const mes = Math.floor((h + l - 7 * m + 114) / 31), dia = ((h + l - 7 * m + 114) % 31) + 1;
+  return y + '-' + rhP2_(mes) + '-' + rhP2_(dia);
+}
+
+function rhFeriadosSugeridos_(y) {
+  const p = rhPascua_(y);
+  return [
+    [y + '-01-01', 'Año Nuevo', 'Obligatorio'], [rhIsoMas_(p, -3), 'Jueves Santo', 'Obligatorio'], [rhIsoMas_(p, -2), 'Viernes Santo', 'Obligatorio'],
+    [y + '-04-11', 'Día de Juan Santamaría', 'Obligatorio'], [y + '-05-01', 'Día del Trabajador', 'Obligatorio'],
+    [y + '-07-25', 'Anexión del Partido de Nicoya', 'Obligatorio'], [y + '-08-02', 'Virgen de los Ángeles', 'No obligatorio'],
+    [y + '-08-15', 'Día de la Madre', 'Obligatorio'], [y + '-08-31', 'Día de la Persona Negra y la Cultura Afrocostarricense', 'No obligatorio'],
+    [y + '-09-15', 'Independencia', 'Obligatorio'], [y + '-12-01', 'Abolición del Ejército', 'No obligatorio'], [y + '-12-25', 'Navidad', 'Obligatorio']
+  ];
+}
+
+function rhFeriados_() {
+  const m = {};
+  leerObjetos_(rhHoja_('FER')).forEach(r => { const f = segFecha_(r.Fecha); if (f) m[f] = { fecha: f, nombre: txt_(r.Nombre), pago: txt_(r.Pago) === 'No obligatorio' ? 'No obligatorio' : 'Obligatorio' }; });
+  return m;
+}
+
+/* Parámetros de la planilla: % que paga la empresa por día de incapacidad y si el feriado laborado suma un día adicional */
+function rhParams_() {
+  const m = {};
+  leerObjetos_(rhHoja_('PAR')).forEach(r => { if (txt_(r.Clave)) m[txt_(r.Clave)] = rhNum_(r.Valor); });
+  return { incPct: m.plan_inc_pct !== undefined ? m.plan_inc_pct : 0, ferAdic: m.plan_fer_adic !== undefined ? m.plan_fer_adic !== 0 : true };
+}
+
+function rhParSet_(clave, valor) {
+  const sh = rhHoja_('PAR'), t = leerTabla_(sh), ahora = segAhora_();
+  for (let i = 1; i < t.values.length; i++) {
+    if (txt_(t.values[i][t.idx.Clave]) === clave) { sh.getRange(i + 1, t.idx.Valor + 1).setValue(valor); sh.getRange(i + 1, t.idx.Actualizado + 1).setValue(ahora); return; }
+  }
+  appendPorEncabezados_(sh, { Clave: clave, Valor: valor, Actualizado: ahora });
+}
+
+/* Tasas que rigen en una fecha: la vigencia más reciente que empezó en o antes de esa fecha; si no hay, la tasa base */
+function rhTasasEn_(fecha) {
+  const vig = leerObjetos_(rhHoja_('TV')).map(r => ({ c: txt_(r.Clave), v: rhNum_(r.Valor), d: segFecha_(r.Vigente_Desde) || '' })).filter(r => r.c && r.d && r.d <= fecha);
+  return rhTasas_().map(t => {
+    let m = null; vig.forEach(r => { if (r.c === t.clave && (!m || r.d >= m.d)) m = r; });
+    return { clave: t.clave, nombre: t.nombre, valor: m ? m.v : t.valor, desde: m ? m.d : '' };
+  });
+}
+
+function obtenerConfigPlanillaRhWeb(token) {
+  requerirSesion_(token, 'admin');
+  const grupos = {};
+  leerObjetos_(rhHoja_('TV')).forEach(r => {
+    const d = segFecha_(r.Vigente_Desde), c = txt_(r.Clave); if (!d || !c) return;
+    (grupos[d] = grupos[d] || { desde: d, tasas: {}, por: txt_(r.Registrado_Por) }).tasas[c] = rhNum_(r.Valor);
+  });
+  const fer = rhFeriados_();
+  return { tasasBase: rhTasas_(), vigencias: Object.keys(grupos).sort().reverse().map(k => grupos[k]), feriados: Object.keys(fer).sort().map(k => fer[k]), params: rhParams_() };
+}
+
+function guardarTasasVigenciaRhWeb(token, desde, tasas) {
+  const ses = requerirSesion_(token, 'admin');
+  desde = segFecha_(desde);
+  if (!desde) throw new Error('Indica desde qué fecha rigen estas tasas.');
+  tasas = tasas || {};
+  const filas = [];
+  RH.TASAS_DEF.forEach(def => {
+    if (tasas[def[0]] === undefined || tasas[def[0]] === null || String(tasas[def[0]]) === '') return;
+    const v = rhNum_(tasas[def[0]]);
+    if (v < 0 || v > 100) throw new Error('Los porcentajes deben estar entre 0 y 100.');
+    filas.push({ Clave: def[0], Valor: v, Vigente_Desde: desde, Registrado_Por: ses.usuario, Creado: segAhora_() });
+  });
+  if (!filas.length) throw new Error('No hay porcentajes para guardar.');
+  return conBloqueo_(() => {
+    const sh = rhHoja_('TV'), t = leerTabla_(sh);
+    const quitar = [];
+    for (let i = 1; i < t.values.length; i++) if (segFecha_(t.values[i][t.idx.Vigente_Desde]) === desde) quitar.push(i);
+    for (let k = quitar.length - 1; k >= 0; k--) sh.deleteRow(quitar[k] + 1);
+    filas.forEach(o => appendPorEncabezados_(sh, o));
+    try { invLog_(ses, 'Tasas de planilla', 'Vigentes desde ' + desde + ': ' + filas.map(f => f.Clave + '=' + f.Valor).join(', '), desde); } catch (e) { }
+    return { ok: true };
+  });
+}
+
+function eliminarTasasVigenciaRhWeb(token, desde) {
+  const ses = requerirSesion_(token, 'admin');
+  desde = segFecha_(desde);
+  if (!desde) throw new Error('Falta la fecha de vigencia.');
+  return conBloqueo_(() => {
+    const sh = rhHoja_('TV'), t = leerTabla_(sh);
+    const quitar = [];
+    for (let i = 1; i < t.values.length; i++) if (segFecha_(t.values[i][t.idx.Vigente_Desde]) === desde) quitar.push(i);
+    for (let k = quitar.length - 1; k >= 0; k--) sh.deleteRow(quitar[k] + 1);
+    try { invLog_(ses, 'Tasas de planilla eliminadas', 'Vigencia ' + desde, desde); } catch (e) { }
+    return { ok: true, quitadas: quitar.length };
+  });
+}
+
+function guardarParametrosPlanillaRhWeb(token, incPct, ferAdic) {
+  const ses = requerirSesion_(token, 'admin');
+  const p = rhNum_(incPct);
+  if (p < 0 || p > 100) throw new Error('El porcentaje de incapacidad debe estar entre 0 y 100.');
+  return conBloqueo_(() => {
+    rhParSet_('plan_inc_pct', p); rhParSet_('plan_fer_adic', ferAdic === true || txt_(ferAdic) === 'true' ? 1 : 0);
+    try { invLog_(ses, 'Parámetros de planilla', 'Incapacidad ' + p + '% · feriado laborado adicional: ' + (ferAdic === true || txt_(ferAdic) === 'true' ? 'sí' : 'no'), ''); } catch (e) { }
+    return { ok: true, params: rhParams_() };
+  });
+}
+
+function guardarFeriadoRhWeb(token, fecha, nombre, pago) {
+  const ses = requerirSesion_(token, 'admin');
+  fecha = segFecha_(fecha); nombre = txt_(nombre).slice(0, 80);
+  if (!fecha) throw new Error('Indica la fecha del feriado.');
+  if (!nombre) throw new Error('Escribe el nombre del feriado.');
+  pago = txt_(pago) === 'No obligatorio' ? 'No obligatorio' : 'Obligatorio';
+  return conBloqueo_(() => {
+    const sh = rhHoja_('FER'), t = leerTabla_(sh);
+    for (let i = 1; i < t.values.length; i++) {
+      if (segFecha_(t.values[i][t.idx.Fecha]) === fecha) {
+        sh.getRange(i + 1, t.idx.Nombre + 1).setValue(nombre); sh.getRange(i + 1, t.idx.Pago + 1).setValue(pago);
+        return { ok: true };
+      }
+    }
+    appendPorEncabezados_(sh, { Fecha: fecha, Nombre: nombre, Pago: pago, Creado: segAhora_() });
+    try { invLog_(ses, 'Feriado agregado', fecha + ' · ' + nombre + ' · ' + pago, fecha); } catch (e) { }
+    return { ok: true };
+  });
+}
+
+function eliminarFeriadoRhWeb(token, fecha) {
+  requerirSesion_(token, 'admin');
+  fecha = segFecha_(fecha);
+  return conBloqueo_(() => {
+    const sh = rhHoja_('FER'), t = leerTabla_(sh);
+    for (let i = t.values.length - 1; i >= 1; i--) if (segFecha_(t.values[i][t.idx.Fecha]) === fecha) sh.deleteRow(i + 1);
+    return { ok: true };
+  });
+}
+
+/* Agrega los feriados fijos y Semana Santa de un año (no pisa los que ya existen). Hay que confirmarlos con el calendario oficial del MTSS. */
+function cargarFeriadosSugeridosRhWeb(token, anio) {
+  const ses = requerirSesion_(token, 'admin');
+  const y = Math.round(rhNum_(anio));
+  if (y < 2020 || y > 2100) throw new Error('Año no válido.');
+  return conBloqueo_(() => {
+    const sh = rhHoja_('FER'), ya = rhFeriados_();
+    let n = 0;
+    rhFeriadosSugeridos_(y).forEach(f => { if (!ya[f[0]]) { appendPorEncabezados_(sh, { Fecha: f[0], Nombre: f[1], Pago: f[2], Creado: segAhora_() }); n++; } });
+    try { invLog_(ses, 'Feriados sugeridos', 'Año ' + y + ': ' + n + ' agregado(s)', String(y)); } catch (e) { }
+    return { ok: true, agregados: n };
+  });
+}
+
+/* Valor de cada estado: fracción del día que se paga */
+function rhFraccion_(e, incPct) {
+  if (e === 'PSG' || e === 'AUS' || e === 'FUT') return 0;
+  if (e === 'INC') return incPct / 100;
+  return 1;
+}
+
+function rhCtxPlanilla_(desde, hasta) {
+  const asi = {};
+  leerObjetos_(rhHoja_('ASI')).forEach(m => {
+    const f = segFecha_(m.Fecha), e = txt_(m.Estado);
+    if (!f || f < desde || f > hasta || !RH.ESTADOS_ASI[e]) return;
+    asi[txt_(m.ID_Colab) + '|' + f] = { e: e, obs: txt_(m.Obs) };
+  });
+  const sols = leerObjetos_(rhHoja_('SOL')).filter(x => txt_(x.Estado) === 'Aprobada').map(x => ({ id: txt_(x.ID_Colab), tipo: txt_(x.Tipo), d1: segFecha_(x.Desde), d2: segFecha_(x.Hasta), motivo: txt_(x.Motivo) }))
+    .filter(x => x.d1 && x.d2 && x.d2 >= desde && x.d1 <= hasta);
+  return { asi: asi, sols: sols, fer: rhFeriados_(), par: rhParams_(), hoy: rhHoy_(), tasas: rhTasasEn_(hasta) };
+}
+
+/* Calcula un colaborador. Cada resultado se puede auditar: se devuelve el estado de cada día, de dónde salió y cuánto vale. */
+function rhCalcColab_(col, desde, hasta, cx) {
+  const av = [];
+  const ini = col.ingreso && col.ingreso > desde ? col.ingreso : desde;
+  const fin = col.salida && col.salida < hasta ? col.salida : hasta;
+  const o = { id: col.id, nombre: col.nombre, cedula: col.cedula, puesto: col.puesto, salario: col.salario, periodicidad: col.periodicidad, ingreso: col.ingreso, salida: col.salida,
+    ccss: col.ccss, desde: ini, hasta: fin, dias: [], cuenta: {}, remunerables: 0, calculable: true, bruto: 0, extraFeriado: 0, deducciones: [], totalDeducciones: 0, neto: 0,
+    patronal: [], totalPatronal: 0, diario: 0, avisos: av };
+  if (col.periodicidad === 'Semanal') { o.calculable = false; av.push('Se le paga por semana: este cálculo usa salario mensual. Regístrele el pago en la pestaña Pagos.'); }
+  if (!(col.salario > 0)) { o.calculable = false; av.push('No tiene salario configurado en su ficha.'); }
+  if (fin < ini) { o.calculable = false; av.push('No estuvo activo en estas fechas.'); return o; }
+  const diario = col.salario / 30;
+  o.diario = diario;
+  let remun = 0, ferAd = 0, pend = 0;
+  for (let t = rhMs_(ini); t <= rhMs_(fin); t += 86400000) {
+    const f = new Date(t).toISOString().slice(0, 10), dom = Number(f.slice(8)), mes = Number(f.slice(5, 7)), anio = Number(f.slice(0, 4));
+    const wd = new Date(t).getUTCDay();
+    const esperado = !(wd === 0 || (wd === 6 && col.diasSemana !== 6));
+    const fe = cx.fer[f];
+    const m = cx.asi[col.id + '|' + f];
+    let e, fuente, obs = '';
+    if (m) { e = m.e; fuente = 'Marcado'; obs = m.obs; }
+    else {
+      const s = esperado ? cx.sols.find(x => x.id === col.id && x.d1 <= f && x.d2 >= f) : null;
+      if (s) { e = s.tipo; fuente = 'Solicitud aprobada'; obs = s.motivo; }
+      else if (fe) { e = 'FER'; fuente = 'Feriado del calendario'; obs = fe.nombre; }
+      else if (!esperado) { e = 'DES'; fuente = 'Por defecto (día no laborable de su jornada)'; }
+      else if (f <= cx.hoy) { e = 'LAB'; fuente = 'Por defecto (sin marca)'; }
+      else { e = 'FUT'; fuente = 'Aún no ocurre'; pend++; }
+    }
+    let peso = 1;
+    if (dom === 31) peso = 0;
+    else if (mes === 2 && dom === rhUltimoDia_(anio, 2)) peso = 1 + (30 - dom);
+    const fr = rhFraccion_(e, cx.par.incPct);
+    const extra = (e === 'LAB' && fe && fe.pago === 'Obligatorio' && cx.par.ferAdic) ? 1 : 0;
+    remun += peso * fr; ferAd += extra;
+    o.cuenta[e] = (o.cuenta[e] || 0) + 1;
+    o.dias.push({ f: f, wd: wd, e: e, fuente: fuente, obs: obs, fer: fe ? fe.nombre : '', peso: peso, fr: fr, extra: extra });
+  }
+  if (pend) av.push(pend + ' día(s) todavía no ocurren y no se cuentan.');
+  if (o.dias.some(d => d.peso === 0)) av.push('El día 31 no suma ni resta: el mes se toma de 30 días.');
+  if (o.dias.some(d => d.peso > 1)) av.push('Fin de febrero: se completan los 30 días del mes.');
+  o.remunerables = rh2_(remun);
+  if (!o.calculable) return o;
+  o.extraFeriado = ferAd;
+  o.bruto = rh2_(diario * (remun + ferAd));
+  const cuentaDed = col.ccss;
+  if (!cuentaDed) av.push('Su ficha no lleva cargas de CCSS: no se calculan deducciones.');
+  cx.tasas.filter(t => t.clave.indexOf('obr_') === 0).forEach(t => { o.deducciones.push({ clave: t.clave, nombre: t.nombre.replace(/^Trabajador · /, ''), pct: t.valor, monto: cuentaDed ? rh2_(o.bruto * t.valor / 100) : 0 }); });
+  cx.tasas.filter(t => t.clave.indexOf('pat_') === 0).forEach(t => { o.patronal.push({ clave: t.clave, nombre: t.nombre.replace(/^Patrono · /, ''), pct: t.valor, monto: cuentaDed ? rh2_(o.bruto * t.valor / 100) : 0 }); });
+  o.totalDeducciones = rh2_(o.deducciones.reduce((a, d) => a + d.monto, 0));
+  o.totalPatronal = rh2_(o.patronal.reduce((a, d) => a + d.monto, 0));
+  o.neto = rh2_(o.bruto - o.totalDeducciones);
+  return o;
+}
+
+function rhPlanillaDias_(desde, hasta, idColab) {
+  const cx = rhCtxPlanilla_(desde, hasta);
+  let colabs = leerObjetos_(rhHoja_('COLAB')).map(rhColabInfo_).filter(c => (c.activo || (c.salida && c.salida >= desde)) && (!c.ingreso || c.ingreso <= hasta));
+  if (idColab) colabs = colabs.filter(c => c.id === idColab);
+  const filas = colabs.map(c => rhCalcColab_(c, desde, hasta, cx)).sort((a, b) => a.nombre.localeCompare(b.nombre));
+  const guard = {};
+  leerObjetos_(rhHoja_('PLD')).forEach(r => { if (segFecha_(r.Desde) === desde && segFecha_(r.Hasta) === hasta) guard[txt_(r.ID_Colab)] = { creado: txt_(r.Creado), neto: rhNum_(r.Neto), bruto: rhNum_(r.Bruto), por: txt_(r.Creado_Por) }; });
+  filas.forEach(f => { f.guardada = guard[f.id] || null; });
+  const tot = { bruto: 0, deducciones: 0, neto: 0, patronal: 0 };
+  filas.forEach(f => { if (f.calculable) { tot.bruto += f.bruto; tot.deducciones += f.totalDeducciones; tot.neto += f.neto; tot.patronal += f.totalPatronal; } });
+  Object.keys(tot).forEach(k => { tot[k] = rh2_(tot[k]); });
+  return { desde: desde, hasta: hasta, filas: filas, totales: tot, tasas: cx.tasas, params: cx.par, hoy: cx.hoy };
+}
+
+function calcularPlanillaDiasRhWeb(token, desde, hasta, idColab) {
+  requerirSesion_(token, 'admin');
+  desde = segFecha_(desde); hasta = segFecha_(hasta);
+  if (!desde || !hasta || hasta < desde) throw new Error('Rango de fechas no válido.');
+  if (rhMs_(hasta) - rhMs_(desde) > 62 * 86400000) throw new Error('El rango máximo es de 62 días.');
+  return rhPlanillaDias_(desde, hasta, txt_(idColab));
+}
+
+/* Guarda el cálculo del período como respaldo (queda quién y cuándo). Si se guarda de nuevo, la copia nueva reemplaza a la anterior de ese colaborador y período. */
+function guardarPlanillaDiasRhWeb(token, desde, hasta, idColab) {
+  const ses = requerirSesion_(token, 'admin');
+  desde = segFecha_(desde); hasta = segFecha_(hasta);
+  if (!desde || !hasta || hasta < desde) throw new Error('Rango de fechas no válido.');
+  return conBloqueo_(() => {
+    const r = rhPlanillaDias_(desde, hasta, txt_(idColab));
+    const ok = r.filas.filter(f => f.calculable);
+    if (!ok.length) throw new Error('No hay nada que guardar: ningún colaborador es calculable en ese período.');
+    const sh = rhHoja_('PLD'), t = leerTabla_(sh);
+    const ids = {}; ok.forEach(f => { ids[f.id] = true; });
+    for (let i = t.values.length - 1; i >= 1; i--) {
+      if (segFecha_(t.values[i][t.idx.Desde]) === desde && segFecha_(t.values[i][t.idx.Hasta]) === hasta && ids[txt_(t.values[i][t.idx.ID_Colab])]) sh.deleteRow(i + 1);
+    }
+    const ahora = segAhora_();
+    ok.forEach(f => {
+      const detalle = JSON.stringify({ dias: f.dias.map(d => [d.f, d.e, d.fuente, d.obs, d.peso, d.fr, d.extra]), remunerables: f.remunerables, extraFeriado: f.extraFeriado, diario: f.diario,
+        ded: f.deducciones.map(d => [d.clave, d.pct, d.monto]), pat: f.patronal.map(d => [d.clave, d.pct, d.monto]), salario: f.salario });
+      appendPorEncabezados_(sh, { ID: 'PD' + Date.now().toString(36).toUpperCase() + Math.floor(Math.random() * 1000), Desde: desde, Hasta: hasta, ID_Colab: f.id, Nombre: f.nombre, Salario: f.salario,
+        Dias_Remunerables: f.remunerables, Bruto: f.bruto, Deducciones: f.totalDeducciones, Neto: f.neto, Patronal: f.totalPatronal, Detalle: detalle.slice(0, 45000), Creado_Por: ses.usuario, Creado: ahora });
+    });
+    try { invLog_(ses, 'Planilla por días guardada', desde + ' al ' + hasta + ' · ' + ok.length + ' colaborador(es) · neto ₡' + ok.reduce((a, f) => a + f.neto, 0), desde); } catch (e) { }
+    return { ok: true, guardados: ok.length };
+  });
+}
 
 function rhFiltroEstado_(c, estado) { return estado === 'todos' ? true : (estado === 'fuera' ? !c.activo : c.activo); }
 
@@ -14218,7 +14507,7 @@ function prepararSistemaWeb(token) {
 
   }
 
-return {loginWeb: loginWeb, miPerfilWeb: miPerfilWeb, guardarFotoPerfilWeb: guardarFotoPerfilWeb, validarSesionWeb: validarSesionWeb, logoutWeb: logoutWeb, cambiarClaveWeb: cambiarClaveWeb, listarUsuariosWeb: listarUsuariosWeb, crearUsuarioWeb: crearUsuarioWeb, colaboradoresSinUsuarioWeb: colaboradoresSinUsuarioWeb, crearUsuarioColaboradorWeb: crearUsuarioColaboradorWeb, eliminarUsuarioWeb: eliminarUsuarioWeb, actualizarUsuarioWeb: actualizarUsuarioWeb, obtenerDatosWeb: obtenerDatosWeb, obtenerSemanasWeb: obtenerSemanasWeb, cerrarCronogramaWeb: cerrarCronogramaWeb, obtenerCalendarioWeb: obtenerCalendarioWeb, obtenerRotacionBackupWeb: obtenerRotacionBackupWeb, guardarCalendarioWeb: guardarCalendarioWeb, obtenerHistorialWeb: obtenerHistorialWeb, agregarMovilWeb: agregarMovilWeb, actualizarMovilWeb: actualizarMovilWeb, obtenerHistorialMovilWeb: obtenerHistorialMovilWeb, darDeBajaMovilWeb: darDeBajaMovilWeb, reactivarMovilWeb: reactivarMovilWeb, exportarCalendarioClienteExcelWeb: exportarCalendarioClienteExcelWeb, obtenerResumenWeb: obtenerResumenWeb, obtenerFichasWeb: obtenerFichasWeb, guardarFichasWeb: guardarFichasWeb, obtenerPersonalWeb: obtenerPersonalWeb, buscarPersonaWeb: buscarPersonaWeb, obtenerVehiculosWeb: obtenerVehiculosWeb, deshacerSinTecnicosWeb: deshacerSinTecnicosWeb, guardarSalidaPersonalWeb: guardarSalidaPersonalWeb, obtenerCambiosFichasWeb: obtenerCambiosFichasWeb, exportarFichasExcelWeb: exportarFichasExcelWeb, obtenerSeguimientoWeb: obtenerSeguimientoWeb, guardarJustificacionTiempoWeb: guardarJustificacionTiempoWeb, guardarSeguimientoWeb: guardarSeguimientoWeb, guardarAlmuerzoWeb: guardarAlmuerzoWeb, guardarSalidaWeb: guardarSalidaWeb, corregirCorteWeb: corregirCorteWeb, eliminarCorteWeb: eliminarCorteWeb, obtenerAusenciasWeb: obtenerAusenciasWeb, guardarAusenciaWeb: guardarAusenciaWeb, marcarPenalizacionWeb: marcarPenalizacionWeb, eliminarAusenciaWeb: eliminarAusenciaWeb, importarFinalizadasWeb: importarFinalizadasWeb, guardarSuspendidaWeb: guardarSuspendidaWeb, marcarSuspendidasWeb: marcarSuspendidasWeb, guardarEstadoOtWeb: guardarEstadoOtWeb, eliminarSuspendidaWeb: eliminarSuspendidaWeb, historialBodegaWeb: historialBodegaWeb, obtenerDanadosInvWeb: obtenerDanadosInvWeb, registrarDanadoInvWeb: registrarDanadoInvWeb, editarDanadoInvWeb: editarDanadoInvWeb, eliminarDanadoInvWeb: eliminarDanadoInvWeb, obtenerBodegaWeb: obtenerBodegaWeb, guardarCategoriasInvWeb: guardarCategoriasInvWeb, guardarAlistosWeb: guardarAlistosWeb, obtenerAlistosWeb: obtenerAlistosWeb, cambiarEstadoAlistoWeb: cambiarEstadoAlistoWeb, aplicarAlistoWeb: aplicarAlistoWeb, despachoEntregaWeb: despachoEntregaWeb, avisarDanadosDespachoWeb: avisarDanadosDespachoWeb, obtenerRecepcionesDanadosWeb: obtenerRecepcionesDanadosWeb, revisarDanadosDespachoWeb: revisarDanadosDespachoWeb, obtenerMovimientosInvWeb: obtenerMovimientosInvWeb, guardarMovimientoInvWeb: guardarMovimientoInvWeb, firmarMovimientoInvWeb: firmarMovimientoInvWeb, crearEnlaceFirmaInvWeb: crearEnlaceFirmaInvWeb, obtenerFirmaPublicaWeb: obtenerFirmaPublicaWeb, guardarFirmaPublicaWeb: guardarFirmaPublicaWeb, obtenerFirmaInvWeb: obtenerFirmaInvWeb, aplicarAdminMovimientoInvWeb: aplicarAdminMovimientoInvWeb, eliminarMovimientoInvWeb: eliminarMovimientoInvWeb, guardarObjetivosWeb: guardarObjetivosWeb, aplicarCostosAdendumWeb: aplicarCostosAdendumWeb, guardarMaterialInvWeb: guardarMaterialInvWeb, importarConsumoWeb: importarConsumoWeb, obtenerConsumoDetalleWeb: obtenerConsumoDetalleWeb, corregirConsumoOtWeb: corregirConsumoOtWeb, obtenerCorreccionesConsumoWeb: obtenerCorreccionesConsumoWeb, compararConsumoWeb: compararConsumoWeb, marcarOtConsumoWeb: marcarOtConsumoWeb, obtenerCargaConsumoWeb: obtenerCargaConsumoWeb, eliminarCargaConsumoWeb: eliminarCargaConsumoWeb, importarDevolucionesWeb: importarDevolucionesWeb, obtenerDevolucionesWeb: obtenerDevolucionesWeb, obtenerHistorialDevolucionWeb: obtenerHistorialDevolucionWeb, registrarDevolucionLineaWeb: registrarDevolucionLineaWeb, recibirLineasDevolucionWeb: recibirLineasDevolucionWeb, registrarBoletaDevolucionWeb: registrarBoletaDevolucionWeb, obtenerBoletasDevolucionWeb: obtenerBoletasDevolucionWeb, anularBoletaDevolucionWeb: anularBoletaDevolucionWeb, registrarEntregaMovilWeb: registrarEntregaMovilWeb, justificarDevolucionWeb: justificarDevolucionWeb, editarJustificacionDevolucionWeb: editarJustificacionDevolucionWeb, cambiarEquipoDevolucionWeb: cambiarEquipoDevolucionWeb, revertirDevolucionWeb: revertirDevolucionWeb, eliminarPeriodoDevolucionesWeb: eliminarPeriodoDevolucionesWeb, aceptarAlertasBodegaWeb: aceptarAlertasBodegaWeb, obtenerNotificacionesWeb: obtenerNotificacionesWeb, obtenerConsumoInvWeb: obtenerConsumoInvWeb, obtenerCortesInvWeb: obtenerCortesInvWeb, crearCorteInvWeb: crearCorteInvWeb, obtenerConteoInvWeb: obtenerConteoInvWeb, guardarConteoInvWeb: guardarConteoInvWeb, justificarDiferenciaInvWeb: justificarDiferenciaInvWeb, cerrarCorteInvWeb: cerrarCorteInvWeb, resumenCierreCorteInvWeb: resumenCierreCorteInvWeb, eliminarCorteInvWeb: eliminarCorteInvWeb, reabrirCorteInvWeb: reabrirCorteInvWeb, cambiarFechaCorteInvWeb: cambiarFechaCorteInvWeb, guardarMapeoInvWeb: guardarMapeoInvWeb, compararClienteWeb: compararClienteWeb, cargarCatalogoOficialWeb: cargarCatalogoOficialWeb, aplicarObjetivoBaseWeb: aplicarObjetivoBaseWeb, unirMaterialInvWeb: unirMaterialInvWeb, eliminarMaterialesInvWeb: eliminarMaterialesInvWeb, kardexMaterialWeb: kardexMaterialWeb, guardarClienteCotWeb: guardarClienteCotWeb, eliminarClienteCotWeb: eliminarClienteCotWeb, guardarMaterialCotWeb: guardarMaterialCotWeb, eliminarMaterialCotWeb: eliminarMaterialCotWeb, importarMaterialesCotWeb: importarMaterialesCotWeb, obtenerCotizacionesWeb: obtenerCotizacionesWeb, obtenerCotizacionWeb: obtenerCotizacionWeb, guardarCotizacionWeb: guardarCotizacionWeb, cambiarEstadoCotWeb: cambiarEstadoCotWeb, actualizarFechaCotWeb: actualizarFechaCotWeb, subirFotoCotWeb: subirFotoCotWeb, eliminarFotoCotWeb: eliminarFotoCotWeb, obtenerArchivoCotWeb: obtenerArchivoCotWeb, guardarInformeCotWeb: guardarInformeCotWeb, guardarGastoCotWeb: guardarGastoCotWeb, marcarPagoGastoCotWeb: marcarPagoGastoCotWeb, anularGastoCotWeb: anularGastoCotWeb, eliminarGastoCotWeb: eliminarGastoCotWeb, guardarOCCotWeb: guardarOCCotWeb, facturarCotWeb: facturarCotWeb, registrarPagoFacturaCotWeb: registrarPagoFacturaCotWeb, revertirPagoFacturaCotWeb: revertirPagoFacturaCotWeb, revertirFacturaCotWeb: revertirFacturaCotWeb, archivarCotWeb: archivarCotWeb, desarchivarCotWeb: desarchivarCotWeb, enviarCotWeb: enviarCotWeb, eliminarCotizacionWeb: eliminarCotizacionWeb, configurarConsecutivoCotWeb: configurarConsecutivoCotWeb, miAccesoRhWeb: miAccesoRhWeb, obtenerRhWeb: obtenerRhWeb, guardarColaboradorWeb: guardarColaboradorWeb, importarHistorialPagosRhWeb: importarHistorialPagosRhWeb, eliminarPagosImportadosRhWeb: eliminarPagosImportadosRhWeb, crearSolicitudRhWeb: crearSolicitudRhWeb, cancelarSolicitudRhWeb: cancelarSolicitudRhWeb, resolverSolicitudRhWeb: resolverSolicitudRhWeb, obtenerPagosRhWeb: obtenerPagosRhWeb, planillaSemanaRhWeb: planillaSemanaRhWeb, guardarRubrosPlanillaRhWeb: guardarRubrosPlanillaRhWeb, agregarColaboradorEnvioPmWeb: agregarColaboradorEnvioPmWeb, agregarPersonalInternoPlWeb: agregarPersonalInternoPlWeb, guardarCuentaAhorroPmWeb: guardarCuentaAhorroPmWeb, desgloseFacturaPmWeb: desgloseFacturaPmWeb, guardarDesgloseFacturaPmWeb: guardarDesgloseFacturaPmWeb, planillaColaboradoresPmWeb: planillaColaboradoresPmWeb, registrarPlanillaRhWeb: registrarPlanillaRhWeb, registrarPagoRhWeb: registrarPagoRhWeb, eliminarPagoRhWeb: eliminarPagoRhWeb, obtenerAsistenciaRhWeb: obtenerAsistenciaRhWeb, marcarAsistenciaRhWeb: marcarAsistenciaRhWeb, guardarMiFichaRhWeb: guardarMiFichaRhWeb, guardarTasasRhWeb: guardarTasasRhWeb, obtenerTasasRhWeb: obtenerTasasRhWeb, obtenerReportePagosRhWeb: obtenerReportePagosRhWeb, registrarPagosLoteRhWeb: registrarPagosLoteRhWeb, obtenerEmpresaWeb: obtenerEmpresaWeb, guardarEmpresaPmWeb: guardarEmpresaPmWeb, anularEnvioPmWeb: anularEnvioPmWeb, obtenerPmWeb: obtenerPmWeb, guardarBorradorPagoPmWeb: guardarBorradorPagoPmWeb, obtenerSemanaPmWeb: obtenerSemanaPmWeb, importarSemanaPmWeb: importarSemanaPmWeb, eliminarSemanaPmWeb: eliminarSemanaPmWeb, estadoSemanaPmWeb: estadoSemanaPmWeb, editarOrdenPmWeb: editarOrdenPmWeb, aplicarListaPmWeb: aplicarListaPmWeb, guardarAjustePmWeb: guardarAjustePmWeb, eliminarAjustePmWeb: eliminarAjustePmWeb, guardarPagoPmWeb: guardarPagoPmWeb, guardarExtraPmWeb: guardarExtraPmWeb, aplicarMovilInternaPmWeb: aplicarMovilInternaPmWeb, deshacerMovilInternaPmWeb: deshacerMovilInternaPmWeb, guardarMovilInternaSemanaPmWeb: guardarMovilInternaSemanaPmWeb, quitarMovilInternaSemanaPmWeb: quitarMovilInternaSemanaPmWeb, aplicarMovilInternaSemanaPmWeb: aplicarMovilInternaSemanaPmWeb, deshacerMovilInternaSemanaPmWeb: deshacerMovilInternaSemanaPmWeb, eliminarExtraPmWeb: eliminarExtraPmWeb, copiarExtrasPmWeb: copiarExtrasPmWeb, guardarContratistaPmWeb: guardarContratistaPmWeb, estadoContratistaPmWeb: estadoContratistaPmWeb, importarContratistasPmWeb: importarContratistasPmWeb, completarNumerosOrdenPmWeb: completarNumerosOrdenPmWeb, historialContratistaPmWeb: historialContratistaPmWeb, limpiarDuplicadosPmWeb: limpiarDuplicadosPmWeb, pagosPmWeb: pagosPmWeb, listarPenalizacionesPmWeb: listarPenalizacionesPmWeb, reasignarPenalizacionPmWeb: reasignarPenalizacionPmWeb, obtenerPrestamosPmWeb: obtenerPrestamosPmWeb, guardarPrestamoPmWeb: guardarPrestamoPmWeb, resolverCambioMovilPrestamoPmWeb: resolverCambioMovilPrestamoPmWeb, eliminarPrestamoPmWeb: eliminarPrestamoPmWeb, registrarMovPrestamoPmWeb: registrarMovPrestamoPmWeb, eliminarMovPrestamoPmWeb: eliminarMovPrestamoPmWeb, aplicarCuotasPrestamosPmWeb: aplicarCuotasPrestamosPmWeb, guardarPreciosPmWeb: guardarPreciosPmWeb, serviciosTelecablePmWeb: serviciosTelecablePmWeb, agregarServiciosPmWeb: agregarServiciosPmWeb, guardarBancoPmWeb: guardarBancoPmWeb, generarBancoPmWeb: generarBancoPmWeb, validarReinstalacionPmWeb: validarReinstalacionPmWeb, editarOrdenesPmWeb: editarOrdenesPmWeb, agregarOrdenPmWeb: agregarOrdenPmWeb, eliminarOrdenPmWeb: eliminarOrdenPmWeb, crearApelacionPmWeb: crearApelacionPmWeb, resolverApelacionPmWeb: resolverApelacionPmWeb, vbSinFacturaPmWeb: vbSinFacturaPmWeb, registrarPagoPmWeb: registrarPagoPmWeb, verificarSemanaPmWeb: verificarSemanaPmWeb, sugerirContratistasPmWeb: sugerirContratistasPmWeb, aplicarSugerenciasPmWeb: aplicarSugerenciasPmWeb, marcarCronogramaEnviadoWeb: marcarCronogramaEnviadoWeb, obtenerInicioWeb: obtenerInicioWeb, asignarPrecioServicioPmWeb: asignarPrecioServicioPmWeb, loginPaso1_: loginPaso1_, loginPaso2_: loginPaso2_, refrescarWeb: refrescarWeb, prepararSistemaWeb: prepararSistemaWeb, guardarRevisionInvWeb: guardarRevisionInvWeb, obtenerRevisionesInvWeb: obtenerRevisionesInvWeb, obtenerRevisionInvWeb: obtenerRevisionInvWeb, marcarRevisionInvWeb: marcarRevisionInvWeb, obtenerReclutamientoWeb: obtenerReclutamientoWeb, guardarCandidatoWeb: guardarCandidatoWeb, eliminarCandidatoWeb: eliminarCandidatoWeb, guardarCitaWeb: guardarCitaWeb, cambiarEstadoCitaWeb: cambiarEstadoCitaWeb, eliminarCitaWeb: eliminarCitaWeb, subirDocCandidatoWeb: subirDocCandidatoWeb, obtenerDocCandidatoWeb: obtenerDocCandidatoWeb, eliminarDocCandidatoWeb: eliminarDocCandidatoWeb, importarCandidatosWeb: importarCandidatosWeb, guardarBloquesRecWeb: guardarBloquesRecWeb, configurarFormRecWeb: configurarFormRecWeb, obtenerFormPostulacionWeb: obtenerFormPostulacionWeb, enviarPostulacionWeb: enviarPostulacionWeb, obtenerSuspendidasPeriodoWeb: obtenerSuspendidasPeriodoWeb, decidirCandidatosWeb: decidirCandidatosWeb, contarNuevosRecWeb: contarNuevosRecWeb, extenderEnlaceFirmaInvWeb: extenderEnlaceFirmaInvWeb, estadoEnlaceFirmaInvWeb: estadoEnlaceFirmaInvWeb, guardarServicioCotWeb: guardarServicioCotWeb, eliminarServicioCotWeb: eliminarServicioCotWeb, crearLiberacionWeb: crearLiberacionWeb, actualizarLiberacionWeb: actualizarLiberacionWeb, regenerarEnlaceLiberacionWeb: regenerarEnlaceLiberacionWeb, guardarRepLiberacionWeb: guardarRepLiberacionWeb, listarLiberacionesWeb: listarLiberacionesWeb, obtenerLiberacionWeb: obtenerLiberacionWeb, anularLiberacionWeb: anularLiberacionWeb, obtenerLiberacionPublicaWeb: obtenerLiberacionPublicaWeb, firmarLiberacionPublicaWeb: firmarLiberacionPublicaWeb};
+return {loginWeb: loginWeb, miPerfilWeb: miPerfilWeb, guardarFotoPerfilWeb: guardarFotoPerfilWeb, validarSesionWeb: validarSesionWeb, logoutWeb: logoutWeb, cambiarClaveWeb: cambiarClaveWeb, listarUsuariosWeb: listarUsuariosWeb, crearUsuarioWeb: crearUsuarioWeb, colaboradoresSinUsuarioWeb: colaboradoresSinUsuarioWeb, crearUsuarioColaboradorWeb: crearUsuarioColaboradorWeb, eliminarUsuarioWeb: eliminarUsuarioWeb, actualizarUsuarioWeb: actualizarUsuarioWeb, obtenerDatosWeb: obtenerDatosWeb, obtenerSemanasWeb: obtenerSemanasWeb, cerrarCronogramaWeb: cerrarCronogramaWeb, obtenerCalendarioWeb: obtenerCalendarioWeb, obtenerRotacionBackupWeb: obtenerRotacionBackupWeb, guardarCalendarioWeb: guardarCalendarioWeb, obtenerHistorialWeb: obtenerHistorialWeb, agregarMovilWeb: agregarMovilWeb, actualizarMovilWeb: actualizarMovilWeb, obtenerHistorialMovilWeb: obtenerHistorialMovilWeb, darDeBajaMovilWeb: darDeBajaMovilWeb, reactivarMovilWeb: reactivarMovilWeb, exportarCalendarioClienteExcelWeb: exportarCalendarioClienteExcelWeb, obtenerResumenWeb: obtenerResumenWeb, obtenerFichasWeb: obtenerFichasWeb, guardarFichasWeb: guardarFichasWeb, obtenerPersonalWeb: obtenerPersonalWeb, buscarPersonaWeb: buscarPersonaWeb, obtenerVehiculosWeb: obtenerVehiculosWeb, deshacerSinTecnicosWeb: deshacerSinTecnicosWeb, guardarSalidaPersonalWeb: guardarSalidaPersonalWeb, obtenerCambiosFichasWeb: obtenerCambiosFichasWeb, exportarFichasExcelWeb: exportarFichasExcelWeb, obtenerSeguimientoWeb: obtenerSeguimientoWeb, guardarJustificacionTiempoWeb: guardarJustificacionTiempoWeb, guardarSeguimientoWeb: guardarSeguimientoWeb, guardarAlmuerzoWeb: guardarAlmuerzoWeb, guardarSalidaWeb: guardarSalidaWeb, corregirCorteWeb: corregirCorteWeb, eliminarCorteWeb: eliminarCorteWeb, obtenerAusenciasWeb: obtenerAusenciasWeb, guardarAusenciaWeb: guardarAusenciaWeb, marcarPenalizacionWeb: marcarPenalizacionWeb, eliminarAusenciaWeb: eliminarAusenciaWeb, importarFinalizadasWeb: importarFinalizadasWeb, guardarSuspendidaWeb: guardarSuspendidaWeb, marcarSuspendidasWeb: marcarSuspendidasWeb, guardarEstadoOtWeb: guardarEstadoOtWeb, eliminarSuspendidaWeb: eliminarSuspendidaWeb, historialBodegaWeb: historialBodegaWeb, obtenerDanadosInvWeb: obtenerDanadosInvWeb, registrarDanadoInvWeb: registrarDanadoInvWeb, editarDanadoInvWeb: editarDanadoInvWeb, eliminarDanadoInvWeb: eliminarDanadoInvWeb, obtenerBodegaWeb: obtenerBodegaWeb, guardarCategoriasInvWeb: guardarCategoriasInvWeb, guardarAlistosWeb: guardarAlistosWeb, obtenerAlistosWeb: obtenerAlistosWeb, cambiarEstadoAlistoWeb: cambiarEstadoAlistoWeb, aplicarAlistoWeb: aplicarAlistoWeb, despachoEntregaWeb: despachoEntregaWeb, avisarDanadosDespachoWeb: avisarDanadosDespachoWeb, obtenerRecepcionesDanadosWeb: obtenerRecepcionesDanadosWeb, revisarDanadosDespachoWeb: revisarDanadosDespachoWeb, obtenerMovimientosInvWeb: obtenerMovimientosInvWeb, guardarMovimientoInvWeb: guardarMovimientoInvWeb, firmarMovimientoInvWeb: firmarMovimientoInvWeb, crearEnlaceFirmaInvWeb: crearEnlaceFirmaInvWeb, obtenerFirmaPublicaWeb: obtenerFirmaPublicaWeb, guardarFirmaPublicaWeb: guardarFirmaPublicaWeb, obtenerFirmaInvWeb: obtenerFirmaInvWeb, aplicarAdminMovimientoInvWeb: aplicarAdminMovimientoInvWeb, eliminarMovimientoInvWeb: eliminarMovimientoInvWeb, guardarObjetivosWeb: guardarObjetivosWeb, aplicarCostosAdendumWeb: aplicarCostosAdendumWeb, guardarMaterialInvWeb: guardarMaterialInvWeb, importarConsumoWeb: importarConsumoWeb, obtenerConsumoDetalleWeb: obtenerConsumoDetalleWeb, corregirConsumoOtWeb: corregirConsumoOtWeb, obtenerCorreccionesConsumoWeb: obtenerCorreccionesConsumoWeb, compararConsumoWeb: compararConsumoWeb, marcarOtConsumoWeb: marcarOtConsumoWeb, obtenerCargaConsumoWeb: obtenerCargaConsumoWeb, eliminarCargaConsumoWeb: eliminarCargaConsumoWeb, importarDevolucionesWeb: importarDevolucionesWeb, obtenerDevolucionesWeb: obtenerDevolucionesWeb, obtenerHistorialDevolucionWeb: obtenerHistorialDevolucionWeb, registrarDevolucionLineaWeb: registrarDevolucionLineaWeb, recibirLineasDevolucionWeb: recibirLineasDevolucionWeb, registrarBoletaDevolucionWeb: registrarBoletaDevolucionWeb, obtenerBoletasDevolucionWeb: obtenerBoletasDevolucionWeb, anularBoletaDevolucionWeb: anularBoletaDevolucionWeb, registrarEntregaMovilWeb: registrarEntregaMovilWeb, justificarDevolucionWeb: justificarDevolucionWeb, editarJustificacionDevolucionWeb: editarJustificacionDevolucionWeb, cambiarEquipoDevolucionWeb: cambiarEquipoDevolucionWeb, revertirDevolucionWeb: revertirDevolucionWeb, eliminarPeriodoDevolucionesWeb: eliminarPeriodoDevolucionesWeb, aceptarAlertasBodegaWeb: aceptarAlertasBodegaWeb, obtenerNotificacionesWeb: obtenerNotificacionesWeb, obtenerConsumoInvWeb: obtenerConsumoInvWeb, obtenerCortesInvWeb: obtenerCortesInvWeb, crearCorteInvWeb: crearCorteInvWeb, obtenerConteoInvWeb: obtenerConteoInvWeb, guardarConteoInvWeb: guardarConteoInvWeb, justificarDiferenciaInvWeb: justificarDiferenciaInvWeb, cerrarCorteInvWeb: cerrarCorteInvWeb, resumenCierreCorteInvWeb: resumenCierreCorteInvWeb, eliminarCorteInvWeb: eliminarCorteInvWeb, reabrirCorteInvWeb: reabrirCorteInvWeb, cambiarFechaCorteInvWeb: cambiarFechaCorteInvWeb, guardarMapeoInvWeb: guardarMapeoInvWeb, compararClienteWeb: compararClienteWeb, cargarCatalogoOficialWeb: cargarCatalogoOficialWeb, aplicarObjetivoBaseWeb: aplicarObjetivoBaseWeb, unirMaterialInvWeb: unirMaterialInvWeb, eliminarMaterialesInvWeb: eliminarMaterialesInvWeb, kardexMaterialWeb: kardexMaterialWeb, guardarClienteCotWeb: guardarClienteCotWeb, eliminarClienteCotWeb: eliminarClienteCotWeb, guardarMaterialCotWeb: guardarMaterialCotWeb, eliminarMaterialCotWeb: eliminarMaterialCotWeb, importarMaterialesCotWeb: importarMaterialesCotWeb, obtenerCotizacionesWeb: obtenerCotizacionesWeb, obtenerCotizacionWeb: obtenerCotizacionWeb, guardarCotizacionWeb: guardarCotizacionWeb, cambiarEstadoCotWeb: cambiarEstadoCotWeb, actualizarFechaCotWeb: actualizarFechaCotWeb, subirFotoCotWeb: subirFotoCotWeb, eliminarFotoCotWeb: eliminarFotoCotWeb, obtenerArchivoCotWeb: obtenerArchivoCotWeb, guardarInformeCotWeb: guardarInformeCotWeb, guardarGastoCotWeb: guardarGastoCotWeb, marcarPagoGastoCotWeb: marcarPagoGastoCotWeb, anularGastoCotWeb: anularGastoCotWeb, eliminarGastoCotWeb: eliminarGastoCotWeb, guardarOCCotWeb: guardarOCCotWeb, facturarCotWeb: facturarCotWeb, registrarPagoFacturaCotWeb: registrarPagoFacturaCotWeb, revertirPagoFacturaCotWeb: revertirPagoFacturaCotWeb, revertirFacturaCotWeb: revertirFacturaCotWeb, archivarCotWeb: archivarCotWeb, desarchivarCotWeb: desarchivarCotWeb, enviarCotWeb: enviarCotWeb, eliminarCotizacionWeb: eliminarCotizacionWeb, configurarConsecutivoCotWeb: configurarConsecutivoCotWeb, miAccesoRhWeb: miAccesoRhWeb, obtenerRhWeb: obtenerRhWeb, guardarColaboradorWeb: guardarColaboradorWeb, importarHistorialPagosRhWeb: importarHistorialPagosRhWeb, eliminarPagosImportadosRhWeb: eliminarPagosImportadosRhWeb, crearSolicitudRhWeb: crearSolicitudRhWeb, cancelarSolicitudRhWeb: cancelarSolicitudRhWeb, resolverSolicitudRhWeb: resolverSolicitudRhWeb, obtenerPagosRhWeb: obtenerPagosRhWeb, planillaSemanaRhWeb: planillaSemanaRhWeb, guardarRubrosPlanillaRhWeb: guardarRubrosPlanillaRhWeb, agregarColaboradorEnvioPmWeb: agregarColaboradorEnvioPmWeb, agregarPersonalInternoPlWeb: agregarPersonalInternoPlWeb, guardarCuentaAhorroPmWeb: guardarCuentaAhorroPmWeb, desgloseFacturaPmWeb: desgloseFacturaPmWeb, guardarDesgloseFacturaPmWeb: guardarDesgloseFacturaPmWeb, planillaColaboradoresPmWeb: planillaColaboradoresPmWeb, registrarPlanillaRhWeb: registrarPlanillaRhWeb, registrarPagoRhWeb: registrarPagoRhWeb, eliminarPagoRhWeb: eliminarPagoRhWeb, obtenerAsistenciaRhWeb: obtenerAsistenciaRhWeb, marcarAsistenciaRhWeb: marcarAsistenciaRhWeb, obtenerConfigPlanillaRhWeb: obtenerConfigPlanillaRhWeb, guardarTasasVigenciaRhWeb: guardarTasasVigenciaRhWeb, eliminarTasasVigenciaRhWeb: eliminarTasasVigenciaRhWeb, guardarParametrosPlanillaRhWeb: guardarParametrosPlanillaRhWeb, guardarFeriadoRhWeb: guardarFeriadoRhWeb, eliminarFeriadoRhWeb: eliminarFeriadoRhWeb, cargarFeriadosSugeridosRhWeb: cargarFeriadosSugeridosRhWeb, calcularPlanillaDiasRhWeb: calcularPlanillaDiasRhWeb, guardarPlanillaDiasRhWeb: guardarPlanillaDiasRhWeb, guardarMiFichaRhWeb: guardarMiFichaRhWeb, guardarTasasRhWeb: guardarTasasRhWeb, obtenerTasasRhWeb: obtenerTasasRhWeb, obtenerReportePagosRhWeb: obtenerReportePagosRhWeb, registrarPagosLoteRhWeb: registrarPagosLoteRhWeb, obtenerEmpresaWeb: obtenerEmpresaWeb, guardarEmpresaPmWeb: guardarEmpresaPmWeb, anularEnvioPmWeb: anularEnvioPmWeb, obtenerPmWeb: obtenerPmWeb, guardarBorradorPagoPmWeb: guardarBorradorPagoPmWeb, obtenerSemanaPmWeb: obtenerSemanaPmWeb, importarSemanaPmWeb: importarSemanaPmWeb, eliminarSemanaPmWeb: eliminarSemanaPmWeb, estadoSemanaPmWeb: estadoSemanaPmWeb, editarOrdenPmWeb: editarOrdenPmWeb, aplicarListaPmWeb: aplicarListaPmWeb, guardarAjustePmWeb: guardarAjustePmWeb, eliminarAjustePmWeb: eliminarAjustePmWeb, guardarPagoPmWeb: guardarPagoPmWeb, guardarExtraPmWeb: guardarExtraPmWeb, aplicarMovilInternaPmWeb: aplicarMovilInternaPmWeb, deshacerMovilInternaPmWeb: deshacerMovilInternaPmWeb, guardarMovilInternaSemanaPmWeb: guardarMovilInternaSemanaPmWeb, quitarMovilInternaSemanaPmWeb: quitarMovilInternaSemanaPmWeb, aplicarMovilInternaSemanaPmWeb: aplicarMovilInternaSemanaPmWeb, deshacerMovilInternaSemanaPmWeb: deshacerMovilInternaSemanaPmWeb, eliminarExtraPmWeb: eliminarExtraPmWeb, copiarExtrasPmWeb: copiarExtrasPmWeb, guardarContratistaPmWeb: guardarContratistaPmWeb, estadoContratistaPmWeb: estadoContratistaPmWeb, importarContratistasPmWeb: importarContratistasPmWeb, completarNumerosOrdenPmWeb: completarNumerosOrdenPmWeb, historialContratistaPmWeb: historialContratistaPmWeb, limpiarDuplicadosPmWeb: limpiarDuplicadosPmWeb, pagosPmWeb: pagosPmWeb, listarPenalizacionesPmWeb: listarPenalizacionesPmWeb, reasignarPenalizacionPmWeb: reasignarPenalizacionPmWeb, obtenerPrestamosPmWeb: obtenerPrestamosPmWeb, guardarPrestamoPmWeb: guardarPrestamoPmWeb, resolverCambioMovilPrestamoPmWeb: resolverCambioMovilPrestamoPmWeb, eliminarPrestamoPmWeb: eliminarPrestamoPmWeb, registrarMovPrestamoPmWeb: registrarMovPrestamoPmWeb, eliminarMovPrestamoPmWeb: eliminarMovPrestamoPmWeb, aplicarCuotasPrestamosPmWeb: aplicarCuotasPrestamosPmWeb, guardarPreciosPmWeb: guardarPreciosPmWeb, serviciosTelecablePmWeb: serviciosTelecablePmWeb, agregarServiciosPmWeb: agregarServiciosPmWeb, guardarBancoPmWeb: guardarBancoPmWeb, generarBancoPmWeb: generarBancoPmWeb, validarReinstalacionPmWeb: validarReinstalacionPmWeb, editarOrdenesPmWeb: editarOrdenesPmWeb, agregarOrdenPmWeb: agregarOrdenPmWeb, eliminarOrdenPmWeb: eliminarOrdenPmWeb, crearApelacionPmWeb: crearApelacionPmWeb, resolverApelacionPmWeb: resolverApelacionPmWeb, vbSinFacturaPmWeb: vbSinFacturaPmWeb, registrarPagoPmWeb: registrarPagoPmWeb, verificarSemanaPmWeb: verificarSemanaPmWeb, sugerirContratistasPmWeb: sugerirContratistasPmWeb, aplicarSugerenciasPmWeb: aplicarSugerenciasPmWeb, marcarCronogramaEnviadoWeb: marcarCronogramaEnviadoWeb, obtenerInicioWeb: obtenerInicioWeb, asignarPrecioServicioPmWeb: asignarPrecioServicioPmWeb, loginPaso1_: loginPaso1_, loginPaso2_: loginPaso2_, refrescarWeb: refrescarWeb, prepararSistemaWeb: prepararSistemaWeb, guardarRevisionInvWeb: guardarRevisionInvWeb, obtenerRevisionesInvWeb: obtenerRevisionesInvWeb, obtenerRevisionInvWeb: obtenerRevisionInvWeb, marcarRevisionInvWeb: marcarRevisionInvWeb, obtenerReclutamientoWeb: obtenerReclutamientoWeb, guardarCandidatoWeb: guardarCandidatoWeb, eliminarCandidatoWeb: eliminarCandidatoWeb, guardarCitaWeb: guardarCitaWeb, cambiarEstadoCitaWeb: cambiarEstadoCitaWeb, eliminarCitaWeb: eliminarCitaWeb, subirDocCandidatoWeb: subirDocCandidatoWeb, obtenerDocCandidatoWeb: obtenerDocCandidatoWeb, eliminarDocCandidatoWeb: eliminarDocCandidatoWeb, importarCandidatosWeb: importarCandidatosWeb, guardarBloquesRecWeb: guardarBloquesRecWeb, configurarFormRecWeb: configurarFormRecWeb, obtenerFormPostulacionWeb: obtenerFormPostulacionWeb, enviarPostulacionWeb: enviarPostulacionWeb, obtenerSuspendidasPeriodoWeb: obtenerSuspendidasPeriodoWeb, decidirCandidatosWeb: decidirCandidatosWeb, contarNuevosRecWeb: contarNuevosRecWeb, extenderEnlaceFirmaInvWeb: extenderEnlaceFirmaInvWeb, estadoEnlaceFirmaInvWeb: estadoEnlaceFirmaInvWeb, guardarServicioCotWeb: guardarServicioCotWeb, eliminarServicioCotWeb: eliminarServicioCotWeb, crearLiberacionWeb: crearLiberacionWeb, actualizarLiberacionWeb: actualizarLiberacionWeb, regenerarEnlaceLiberacionWeb: regenerarEnlaceLiberacionWeb, guardarRepLiberacionWeb: guardarRepLiberacionWeb, listarLiberacionesWeb: listarLiberacionesWeb, obtenerLiberacionWeb: obtenerLiberacionWeb, anularLiberacionWeb: anularLiberacionWeb, obtenerLiberacionPublicaWeb: obtenerLiberacionPublicaWeb, firmarLiberacionPublicaWeb: firmarLiberacionPublicaWeb};
 })();
 
 /* =====================================================================
